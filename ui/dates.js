@@ -44,20 +44,30 @@ export function monthGrid(year, month, weekStart = 1) {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(from, i));
 }
 
-/** The range [from, to) of local midnights a view shows around day d. */
-export function viewRange(view, d, weekStart = 1) {
+/** Days a phone's week grid shows: seven columns are unreadable on a phone, so it shows a few from the chosen day. */
+export const COMPACT_DAYS = 3;
+
+/** The columns of a day or week time grid: {from, days}. compact is the phone's narrow week. */
+export function gridSpan(view, d, weekStart = 1, compact = false) {
+  if (view === 'day') return { from: startOfDay(d), days: 1 };
+  if (compact) return { from: startOfDay(d), days: COMPACT_DAYS };
+  return { from: startOfWeek(d, weekStart), days: 7 };
+}
+
+/** The range [from, to) of local midnights a view shows around day d (compact: the phone's narrow week). */
+export function viewRange(view, d, weekStart = 1, compact = false) {
   switch (view) {
     case 'day': return { from: startOfDay(d), to: addDays(startOfDay(d), 1) };
-    case 'week': { const f = startOfWeek(d, weekStart); return { from: f, to: addDays(f, 7) }; }
+    case 'week': { const g = gridSpan(view, d, weekStart, compact); return { from: g.from, to: addDays(g.from, g.days) }; }
     case 'month': { const g = monthGrid(d.getFullYear(), d.getMonth(), weekStart); return { from: g[0], to: addDays(g[g.length - 1], 1) }; }
     default: return { from: startOfDay(d), to: addDays(startOfDay(d), 42) };
   }
 }
 
 /** Moves the focused day one view step back (-1) or forward (1). */
-export function step(view, d, dir) {
+export function step(view, d, dir, compact = false) {
   if (view === 'month') return addMonths(new Date(d.getFullYear(), d.getMonth(), 1), dir);
-  if (view === 'week') return addDays(d, 7 * dir);
+  if (view === 'week') return addDays(d, (compact ? COMPACT_DAYS : 7) * dir);
   if (view === 'list') return addDays(d, 7 * dir);
   return addDays(d, dir);
 }
@@ -142,6 +152,45 @@ export function layoutAllDay(occs, from, days) {
     out.push({ o: it.o, c0: it.s + 1, c1: it.e + 1, lane: lane + 1 });
   }
   return { items: out, lanes: lanes.length };
+}
+
+// ---------- creating in a time grid ----------
+
+/** Minutes a click or drag in a time grid snaps to (the grid's half-hour slots). */
+export const SNAP_MIN = 30;
+
+/** Pixels a pointer may wander before a press in the grid is a drag rather than a click. */
+export const DRAG_SLOP = 4;
+/** Whether a pointer that moved (dx, dy) since its press is dragging. */
+export const isDragMove = (dx, dy, slop = DRAG_SLOP) => Math.hypot(dx, dy) > slop;
+
+/** Minutes since midnight under y pixels into a day column of height px (not clamped or snapped). */
+export const minuteAtY = (y, height) => (y / height) * 24 * 60;
+
+/**
+ * The range a drag from minute a to minute b covers, in either direction: both ends' slots of
+ * snap minutes, kept inside the day. {start, end} in minutes since midnight, end up to 1440.
+ */
+export function dragSpan(a, b, snap = SNAP_MIN) {
+  const slot = (m) => Math.max(0, Math.min(24 * 60 - snap, Math.floor(m / snap) * snap));
+  const x = slot(a), y = slot(b);
+  return { start: Math.min(x, y), end: Math.max(x, y) + snap };
+}
+
+/** The local Date at wall-clock minute m of day (1440 is the next midnight). Wall time, so 9:00 stays 9:00 on a DST day. */
+export const atMinute = (day, m) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, m);
+
+/** The shortest drawn length, in minutes, that keeps an event at least px tall at hourPx per hour. */
+export const minLength = (hourPx, px = 24) => Math.max(20, Math.ceil(px * 60 / (hourPx || 48)));
+
+/**
+ * What a context menu may offer for an occurrence, following the event sheet's own rules: read-only
+ * and invitations open (and invitations answer), writable ones edit and delete.
+ */
+export function occActions(o) {
+  if (o.mode === 'invite') return ['open', 'accepted', 'tentative', 'declined'];
+  if (o.mode === 'read') return ['open'];
+  return ['edit', 'delete'];
 }
 
 /** Groups occurrences by the local days they touch, for the agenda: [{day, items}] in order, empty days left out. */
