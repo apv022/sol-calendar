@@ -99,7 +99,7 @@ export const LAYOUT_SLACK = 8;
  * Lays out the timed occurrences of one day column, Apple style: clusters of overlapping events
  * share columns, each event takes the first free column and widens into free columns to its
  * right. Returns [{o, top, height, left, width, indent}] in minutes and fractions of the column
- * width. min is the shortest drawn length in minutes (so 5-minute events stay tappable); a short
+ * width; vis is how many minutes of its top no later event covers. min is the shortest drawn length in minutes (so 5-minute events stay tappable); a short
  * event drawn taller than it is does not push a later event into another column when it only
  * runs a few minutes (LAYOUT_SLACK) into it: it is drawn shorter instead.
  *
@@ -152,7 +152,15 @@ export function layoutDay(occs, day, min = 20, stack = 0) {
       else if (y.re <= x.s && y.e > x.s) y.e = Math.max(y.re, x.s);
     }
   });
-  for (const it of items) out.push({ o: it.o, top: it.s, height: it.e - it.s, left: it.left, width: it.width, indent: it.indent });
+  // vis: minutes of an event's top that no later event is drawn over (where its title can show).
+  items.forEach((y, i) => {
+    y.vis = y.e - y.s;
+    for (const x of items.slice(i + 1)) {
+      const sideBySide = x.left >= y.left + y.width - 1e-9 || y.left >= x.left + x.width - 1e-9;
+      if (!sideBySide && x.s >= y.s && x.s < y.e) y.vis = Math.min(y.vis, x.s - y.s);
+    }
+  });
+  for (const it of items) out.push({ o: it.o, top: it.s, height: it.e - it.s, left: it.left, width: it.width, indent: it.indent, vis: it.vis });
   return out;
 }
 

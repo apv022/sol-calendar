@@ -157,7 +157,9 @@ function drawSide() {
 /** The opening tag of an event button; vars become data-var-* (custom properties, see sol.js render). */
 function evChip(o, extra = '', vars = {}) {
   const v = Object.entries(vars).map(([k, x]) => html` data-var-${raw(k)}="${x}"`);
-  return html`<button type="button" class="ev ${raw(extra)}" data-occ="${o.id}" data-color="${o.color}"${v} ${o.status === 'invited' || o.status === 'tentative' ? raw('data-pending') : ''}>`;
+  // The whole title is always in the label and the tooltip, however much of it the chip shows.
+  const label = o.all_day ? o.title : `${o.title}, ${timeLabel(o)}${o.location ? `, ${o.location}` : ''}`;
+  return html`<button type="button" class="ev ${raw(extra)}" data-occ="${o.id}" data-color="${o.color}" title="${o.title}" aria-label="${label}"${v} ${o.status === 'invited' || o.status === 'tentative' ? raw('data-pending') : ''}>`;
 }
 
 // Month: up to three events a day and "n more" (desktop); dots and the chosen day's agenda (phone).
@@ -228,9 +230,10 @@ function drawGrid() {
     <div class="g-scroll" id="gscroll"><div class="g-body">
       <div class="g-hours">${Array.from({ length: 24 }, (_, h) => html`<span class="g-h" data-var-h="${h}">${h ? fmtHour(h) : ''}</span>`)}</div>
       <div class="g-cols">${days.map((d) => html`<div class="g-col" data-col="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}>
-        ${layoutDay(timed.filter((o) => onDay(o, d)), d, minLen, stack).map((x) => html`${evChip(x.o, 'tm' + (x.height < 45 ? ' short' : ''), { t: x.top, len: x.height, l: x.left, w: x.width, in: x.indent })}<span class="n">${x.o.title}</span><span class="t">${fmtTime(occTimes(x.o).start)}${x.o.location ? html` · ${x.o.location}` : ''}</span>${canResize(x.o, d) ? html`<span class="rs" aria-hidden="true"></span>` : ''}</button>`)}
+        ${layoutDay(timed.filter((o) => onDay(o, d)), d, minLen, stack).map((x) => html`${evChip(x.o, 'tm' + (x.height < 45 ? ' short' : ''), { t: x.top, len: x.height, l: x.left, w: x.width, in: x.indent, vis: x.vis })}<span class="n">${x.o.title}</span><span class="t">${fmtTime(occTimes(x.o).start)}${x.o.location ? html` · ${x.o.location}` : ''}</span>${canResize(x.o, d) ? html`<span class="rs" aria-hidden="true"></span>` : ''}</button>`)}
         ${sameDay(d, t) ? html`<div class="now" data-var-t="${minutesOf(now)}"></div>` : ''}</div>`)}</div>
     </div></div></div>`);
+  fitTitles(hh);
   const sc = $('gscroll');
   const key = state.view + ymd(from);
   if (scrolledFor !== key) {
@@ -240,6 +243,35 @@ function drawGrid() {
     const first = timed.filter((o) => days.some((d) => onDay(o, d))).map((o) => minutesOf(occTimes(o).start)).sort((a, b) => a - b)[0];
     const at = Math.min(days.some((d) => sameDay(d, t)) ? minutesOf(now) - 120 : 24 * 60, (first ?? 8 * 60) - 30);
     sc.scrollTop = Math.max(0, Math.min(at, 17 * 60) * hh / 60);
+  }
+}
+
+/**
+ * Fits each timed chip's text to the part of it no later event covers: titles wrap only between
+ * words, up to three lines, and are cut with an ellipsis; a word wider than the chip makes the
+ * title one ellipsized line; the time and place line goes first when space is short. Reads all
+ * chips, then writes, so the browser lays out once.
+ */
+function fitTitles(hh) {
+  const chips = [...$('body').querySelectorAll('.ev.tm')];
+  for (const c of chips) { c.dataset.fit = 'measure'; delete c.dataset.notime; }
+  const plan = chips.map((c) => {
+    const n = c.querySelector('.n');
+    const cs = getComputedStyle(n);
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
+    const pad = parseFloat(getComputedStyle(c).paddingTop) * 2;
+    const visible = Math.max(lh, (parseFloat(c.style.getPropertyValue('--vis')) || 0) * hh / 60 - 2 - pad);
+    const room = Math.max(1, Math.floor((visible + 1) / lh));
+    const natural = Math.max(1, Math.round(n.scrollHeight / lh));
+    const tooWide = n.scrollWidth > n.clientWidth + 1;
+    if (c.classList.contains('short')) return { c, lines: 1, notime: tooWide || c.clientWidth < 110 };
+    const lines = tooWide ? 1 : Math.min(3, room, natural);
+    return { c, lines, notime: tooWide || lines < natural || room - lines < 1 };
+  });
+  for (const { c, lines, notime } of plan) {
+    c.dataset.fit = lines > 1 ? 'lines' : 'one';
+    c.style.setProperty('--lines', String(lines));
+    if (notime) c.dataset.notime = '';
   }
 }
 

@@ -216,6 +216,46 @@ test('a week opens scrolled to its first event, once its events are known', asyn
   assert.equal(Math.round(sc.scrollTop), Math.round(8 * hh), 'half an hour before the 8:30 standup');
 });
 
+/** Checks the timed chips of the view: no title breaks inside a word, and no text shows under a later chip. */
+function checkTitles(win, where) {
+  const intersects = (a, b) => a.width > 0 && a.height > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  for (const col of $$(win, '.g-col')) {
+    const chips = [...col.querySelectorAll('.ev.tm')];
+    chips.forEach((y, i) => {
+      const n = y.querySelector('.n'), cs = win.getComputedStyle(n);
+      const id = `${where} ${y.dataset.occ}`;
+      assert.equal(cs.overflowWrap, 'normal', `${id}: overflow-wrap ${cs.overflowWrap}`);
+      assert.equal(cs.wordBreak, 'normal', `${id}: word-break ${cs.wordBreak}`);
+      assert.equal(cs.hyphens, 'manual', `${id}: hyphens ${cs.hyphens}`);
+      if (n.scrollWidth > n.clientWidth + 1) assert.ok(cs.whiteSpace === 'nowrap' && cs.textOverflow === 'ellipsis', `${id}: a word wider than the chip is one ellipsized line`);
+      assert.ok(n.getBoundingClientRect().bottom <= y.getBoundingClientRect().bottom + 1, `${id}: the title stays inside its chip`);
+      assert.ok(y.title && y.getAttribute('aria-label').startsWith(y.title), `${id}: the full title is in the tooltip and label`);
+      const text = [n, y.querySelector('.t')].filter((e) => e && win.getComputedStyle(e).display !== 'none').map((e) => e.getBoundingClientRect());
+      for (const x of chips.slice(i + 1)) {
+        const xr = x.getBoundingClientRect();
+        for (const r of text) assert.ok(!intersects(r, xr), `${id}: its text runs under ${x.dataset.occ}`);
+      }
+    });
+  }
+}
+
+test('timed titles never break inside a word and never show through a later event', async () => {
+  const occ = [...WEEK(),
+    ev('Supercalifragilisticexpialidocious workshop', '2026-11-25T16:00', '2026-11-25T17:30', { id: 'long' }),
+    ev('Sync', '2026-11-25T16:00', '2026-11-25T16:45', { id: 'sync' }),
+    ev('Quarterly planning with the whole leadership team and guests', '2026-11-27T10:00', '2026-11-27T16:00', { id: 'tall', location: 'Main office' })];
+  for (const [w, h] of [[360, 800], [768, 1024], [1440, 900]]) {
+    const win = await open('#/week/2026-11-25', { w, h, occurrences: occ });
+    checkTitles(win, `${w}px week`);
+    if (w === 1440) {
+      const tall = chip(win, 'tall');
+      assert.ok(tall.querySelector('.n').getBoundingClientRect().height > 20, 'a tall event shows more than one title line');
+      key(win, 'd');
+      checkTitles(win, `${w}px day`);
+    }
+  }
+});
+
 test('list: no "No events" before the first answer', async () => {
   let release;
   const gate = new Promise((r) => { release = r; });

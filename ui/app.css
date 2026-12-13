@@ -152,14 +152,23 @@
 .g-col { position: relative; box-shadow: inset 1px 0 0 var(--separator); cursor: default; }
 .g-col[data-today] { background: var(--tint-subtle); }
 @supports (color: color-mix(in srgb, red, blue)) { .g-col[data-today] { background: color-mix(in srgb, var(--tint) 5%, transparent); } }
-.ev.tm { position: absolute; top: calc(var(--t) * var(--hh) / 60); height: calc(var(--len) * var(--hh) / 60 - 2px); left: calc(var(--l) * 100% + var(--in, 0) * 8px + 1px); width: calc(var(--w) * 100% - var(--in, 0) * 8px - 3px); flex-direction: column; align-items: stretch; gap: 0; padding: 2px 5px; box-shadow: inset 3px 0 0 var(--cc), 0 0 0 1px var(--surface); white-space: normal; }
-.ev.tm .n { white-space: normal; overflow: hidden; overflow-wrap: break-word; hyphens: auto; flex: none; max-height: 100%; }
+.ev.tm { position: absolute; top: calc(var(--t) * var(--hh) / 60); height: calc(var(--len) * var(--hh) / 60 - 2px); left: calc(var(--l) * 100% + var(--in, 0) * 8px + 1px); width: calc(var(--w) * 100% - var(--in, 0) * 8px - 3px); flex-direction: column; align-items: stretch; gap: 0; padding: 2px 5px; box-shadow: inset 3px 0 0 var(--cc), 0 0 0 1.5px var(--canvas); white-space: normal; }
+/* Opaque, with a ring in the page colour, so an event drawn over another separates cleanly. */
+.ev.tm[data-pending] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--cc), 0 0 0 1.5px var(--canvas); }
+/* Titles break only between words (never inside one) and end in an ellipsis; app.js fitTitles
+   picks one line or up to three (--lines) from the part of the chip no later event covers. */
+.ev.tm .n { flex: none; overflow: hidden; overflow-wrap: normal; word-break: normal; hyphens: manual; text-overflow: ellipsis; white-space: nowrap; }
+.ev.tm[data-fit="measure"] .n { white-space: normal; display: block; }
+.ev.tm[data-fit="lines"] .n { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); }
+.ev.tm[data-notime] .t { display: none; }
 /* Moving and resizing: the bottom edge is the resize handle; the chip being dragged dims. */
 .ev.tm .rs { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
 .ev.tm[data-dragged] { opacity: .4; }
 @media (pointer: coarse) { .ev.tm .rs { display: none; } }
 .ev.tm .t { font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev.tm.short { flex-direction: row; gap: 4px; align-items: center; padding-top: 0; padding-bottom: 0; }
+.ev.tm.short .n { flex: 0 1 auto; min-width: 0; }
+.ev.tm.short .t { flex: 1 1 0; min-width: 0; }
 /* Drag to create: the previewed range, on the same scale as the events. */
 .drag-preview { position: absolute; z-index: 3; top: calc(var(--t) * var(--hh) / 60); height: calc(var(--len) * var(--hh) / 60 - 2px); left: 1px; right: 2px; padding: 2px 5px; border-radius: 5px; background: var(--tint-subtle); box-shadow: inset 0 0 0 1.5px var(--tint); color: var(--label); font-size: var(--fs-caption); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 @supports (color: color-mix(in srgb, red, blue)) { .drag-preview { background: color-mix(in srgb, var(--tint) 18%, var(--surface)); } }
@@ -257,7 +266,6 @@
   .g-day .dn { min-width: 26px; height: 26px; font-size: var(--fs-subhead); }
   /* Three columns at most on a phone, so titles can wrap instead of being cut to a few letters. */
   .ev.tm { padding: 1px 4px; font-size: var(--fs-caption); }
-  .ev.tm.short .t { display: none; }
   .ev.tm .n { line-height: 1.25; }
   .agenda { padding-left: var(--space-2); padding-right: var(--space-2); }
   .dbox, .ev-sheet .dbox { min-width: 0; }

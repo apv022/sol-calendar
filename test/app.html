@@ -21,6 +21,8 @@ document.addEventListener('securitypolicyviolation', (e) => violations.push(`${e
 const src = await (await fetch('../ui/index.html')).text();
 const doc = new DOMParser().parseFromString(src, 'text/html');
 for (const n of doc.body.children) if (n.tagName !== 'SCRIPT') document.body.append(document.importNode(n, true));
+// Like the real page, where the module waits for the stylesheets before it runs.
+await Promise.all([...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.sheet ? null : new Promise((r) => { l.addEventListener('load', r); l.addEventListener('error', r); })));
 window.appLoaded = import('../ui/app.js');
 </script>
 </body>
