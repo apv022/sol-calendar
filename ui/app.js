@@ -10,6 +10,7 @@ import {
   ymd, parseYMD, startOfDay, addDays, sameDay, startOfWeek, monthGrid, viewRange, step, occTimes, onDay, inAllDayRow,
   minutesOf, layoutDay, layoutAllDay, agendaDays, fmtTime, fmtHour, fmtWeekday, fmtDayLong, fmtDayShort, viewTitle, dayLabel, timeLabel,
   ALERTS, ALERTS_ALL_DAY, REPEATS, repeatLabel, alertLabel, deviceZone, wallIn, zoneList, hhmm, daysBetween,
+  gridSpan, isDragMove, minuteAtY, dragSpan, atMinute, minLength, occActions,
 } from '/dates.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +39,9 @@ const calOf = (id) => state.calendars.find((c) => c.id === id);
 const writable = () => state.calendars.filter((c) => c.mode !== 'read');
 const occOf = (id) => state.occ.find((o) => o.id === id) || state.invitations.find((o) => o.id === id);
 const today = () => startOfDay(new Date());
+// Phones get a narrow week (a few days from the chosen one) instead of seven unreadable columns.
+const compact = () => phoneQ.matches;
+const curRange = () => viewRange(state.view, state.day, WEEK_START, compact());
 
 // ---------- data ----------
 
@@ -56,13 +60,13 @@ let asking = null, again = false;
 async function refresh() {
   if (asking) { again = true; return asking; }
   asking = (async () => {
-    const r = viewRange(state.view, state.day, WEEK_START);
+    const r = curRange();
     const key = rangeKey(r);
     try {
       const snap = await call('calendar.snapshot', { from: ymd(r.from), to: ymd(r.to), zone: ZONE });
       cache.set(key, snap);
       if (cache.size > 12) cache.delete(cache.keys().next().value);
-      if (key === rangeKey(viewRange(state.view, state.day, WEEK_START)) && (!state.live || snap.rev !== state.rev || key !== state.key)) {
+      if (key === rangeKey(curRange()) && (!state.live || snap.rev !== state.rev || key !== state.key)) {
         adopt(snap); state.key = key; state.live = true; draw();
         store.set('cal-cache', JSON.stringify({ key, snap }));
       }
@@ -75,7 +79,7 @@ async function refresh() {
 
 /** Paints the current range from what is cached at once, then asks for fresh data. */
 function show() {
-  const key = rangeKey(viewRange(state.view, state.day, WEEK_START));
+  const key = rangeKey(curRange());
   const c = cache.get(key);
   if (c) { adopt(c); state.key = key; } else { state.occ = []; state.key = ''; }
   draw();
@@ -95,6 +99,9 @@ async function act(name, args) {
 // ---------- drawing ----------
 
 function draw() {
+  // A drag in the grid keeps its column: fresh data waits until the gesture ends (endDrag draws).
+  if (drag?.moving) { drawLate = true; return; }
+  if (drag) endDrag();
   $app.dataset.view = state.view;
   // Phones have room for a short title only: "Nov 2026", or the day.
   $('title').textContent = !phoneQ.matches ? viewTitle(state.view, state.day, WEEK_START)
@@ -104,7 +111,7 @@ function draw() {
   drawSide();
   if (state.view === 'month') drawMonth();
   else if (state.view === 'list') drawList();
-  else drawGrid(state.view === 'day' ? 1 : 7);
+  else drawGrid();
 }
 
 const visibleOcc = () => state.occ;
@@ -199,8 +206,8 @@ function drawList() {
 
 // Day and week: a time grid with an all-day row, hour lines and a now line.
 let scrolledFor = '';
-function drawGrid(n) {
-  const from = n === 1 ? startOfDay(state.day) : startOfWeek(state.day, WEEK_START);
+function drawGrid() {
+  const { from, days: n } = gridSpan(state.view, state.day, WEEK_START, compact());
   const days = Array.from({ length: n }, (_, i) => addDays(from, i));
   const t = today();
   const occ = visibleOcc();
@@ -209,14 +216,16 @@ function drawGrid(n) {
   const ad = layoutAllDay(top, from, n);
   const now = new Date();
   const phone = phoneQ.matches;
+  // Short events are drawn at least about 24px tall so they stay tappable.
+  const minLen = minLength(parseFloat(getComputedStyle($app).getPropertyValue('--hh')));
   render($('body'), html`<div class="grid" data-var-days="${n}" data-var-lanes="${Math.max(ad.lanes, 1)}">
-    <div class="g-head"><span class="g-gut"></span>${days.map((d) => html`<button type="button" class="g-day" data-goday="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}><span class="wd">${fmtWeekday(d, phone && n > 1 ? 'narrow' : 'short')}</span><span class="dn">${d.getDate()}</span></button>`)}</div>
+    <div class="g-head"><span class="g-gut"></span>${days.map((d) => html`<button type="button" class="g-day" data-goday="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}><span class="wd">${fmtWeekday(d, phone && n > 3 ? 'narrow' : 'short')}</span><span class="dn">${d.getDate()}</span></button>`)}</div>
     <div class="g-allday"><span class="g-gut">all-day</span><div class="g-adg">${days.map((d, i) => html`<span class="g-adc" data-var-c="${i + 1}" data-slot-day="${ymd(d)}"></span>`)}
       ${ad.items.map((x) => html`${evChip(x.o, 'ad', { c0: x.c0, c1: x.c1, lane: x.lane })}<span class="n">${x.o.title}</span></button>`)}</div></div>
     <div class="g-scroll" id="gscroll"><div class="g-body">
       <div class="g-hours">${Array.from({ length: 24 }, (_, h) => html`<span class="g-h" data-var-h="${h}">${h ? fmtHour(h) : ''}</span>`)}</div>
       <div class="g-cols">${days.map((d) => html`<div class="g-col" data-col="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}>
-        ${layoutDay(timed.filter((o) => onDay(o, d)), d).map((x) => html`${evChip(x.o, 'tm' + (x.height < 40 ? ' short' : ''), { t: x.top, len: x.height, l: x.left, w: x.width })}<span class="n">${x.o.title}</span><span class="t">${fmtTime(occTimes(x.o).start)}${x.o.location ? html` · ${x.o.location}` : ''}</span></button>`)}
+        ${layoutDay(timed.filter((o) => onDay(o, d)), d, minLen).map((x) => html`${evChip(x.o, 'tm' + (x.height < 45 ? ' short' : ''), { t: x.top, len: x.height, l: x.left, w: x.width })}<span class="n">${x.o.title}</span><span class="t">${fmtTime(occTimes(x.o).start)}${x.o.location ? html` · ${x.o.location}` : ''}</span></button>`)}
         ${sameDay(d, t) ? html`<div class="now" data-var-t="${minutesOf(now)}"></div>` : ''}</div>`)}</div>
     </div></div></div>`);
   const sc = $('gscroll');
@@ -244,6 +253,7 @@ function drawGrid(n) {
 // ---------- navigation ----------
 
 function go(day, view = state.view) {
+  endDrag();
   state.day = startOfDay(day);
   if (view !== state.view) { state.view = view; store.set('cal-view', view); }
   history.replaceState(null, '', `#/${state.view}/${ymd(state.day)}`);
@@ -259,8 +269,10 @@ function fromHash() {
   return verb === 'open' && id ? decodeURIComponent(id) : verb === 'new' ? 'new' : '';
 }
 
-$('prev').addEventListener('click', () => go(step(state.view, state.day, -1)));
-$('next').addEventListener('click', () => go(step(state.view, state.day, 1)));
+const stepBy = (dir) => go(step(state.view, state.day, dir, compact()));
+$('prev').addEventListener('click', () => stepBy(-1));
+$('next').addEventListener('click', () => stepBy(1));
+$('seg').closest('.views').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) stepBy(Number(b.dataset.step)); });
 $('today').addEventListener('click', () => go(today()));
 $('seg').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) go(state.day, b.dataset.view); });
 $('goto').addEventListener('change', (e) => { const d = parseYMD(e.target.value); if (d) go(d); });
@@ -280,7 +292,7 @@ async function onSideClick(e) {
 
 $('body').addEventListener('click', (e) => {
   const ev = e.target.closest('[data-occ]');
-  if (ev) { openEvent(ev.dataset.occ); return; }
+  if (ev) { openEvent(ev.dataset.occ, ev); return; }
   const gd = e.target.closest('[data-goday]');
   if (gd) { go(parseYMD(gd.dataset.goday), 'day'); return; }
   const mc = e.target.closest('.mc');
@@ -295,18 +307,131 @@ $('body').addEventListener('click', (e) => {
     return;
   }
   const col = e.target.closest('.g-col');
-  if (col) {
-    const r = col.getBoundingClientRect();
-    const min = Math.floor(((e.clientY - r.top) / r.height) * 24 * 60 / 30) * 30;
-    const d = parseYMD(col.dataset.col);
-    newEvent(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, Math.min(min, 23 * 60 + 30)));
-    return;
-  }
+  if (col) { newEvent(slotAt(col, e.clientY)); return; }
   const adc = e.target.closest('[data-slot-day]');
   if (adc) newEvent(parseYMD(adc.dataset.slotDay), true);
 });
 
 const atHour = (d, h) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h);
+/** The start of the grid slot under clientY in a day column. */
+function slotAt(col, y) {
+  const r = col.getBoundingClientRect();
+  const m = minuteAtY(y - r.top, r.height);
+  return atMinute(parseYMD(col.dataset.col), dragSpan(m, m).start);
+}
+
+// ---------- drag to create (day and week grids, mouse and pen) ----------
+// Pressing on empty grid space and dragging previews a range snapped to the grid's slots; letting
+// go opens the usual New Event sheet prefilled, and only its Add calls calendar.add. A press that
+// barely moves stays a click. Escape, pointercancel, lost capture, blur and navigation cancel.
+// Touch never starts a drag (it scrolls); tapping a slot and the New Event button still create.
+let drag = null, drawLate = false, swallowClick = false, swallowUntilUp = false;
+
+function endDrag() {
+  const d = drag;
+  if (!d) return;
+  drag = null;
+  d.preview?.remove();
+  delete $app.dataset.dragging;
+  removeEventListener('keydown', onDragKey, true);
+  if (d.moving) swallowUntilUp = true; // the button may still be down: its click must not create
+  try { if (d.col.hasPointerCapture(d.id)) d.col.releasePointerCapture(d.id); } catch { /* gone */ }
+  if (drawLate) { drawLate = false; draw(); }
+}
+function onDragKey(e) {
+  if (e.key !== 'Escape') return;
+  e.preventDefault(); e.stopPropagation();
+  endDrag();
+}
+function dragTo(y) {
+  const r = drag.col.getBoundingClientRect();
+  drag.span = dragSpan(drag.a, minuteAtY(y - r.top, r.height));
+  const { start, end } = drag.span;
+  drag.preview.style.setProperty('--t', String(start));
+  drag.preview.style.setProperty('--len', String(end - start));
+  drag.preview.textContent = `${fmtTime(atMinute(drag.day, start))} – ${fmtTime(atMinute(drag.day, end))}`;
+}
+$('body').addEventListener('pointerdown', (e) => {
+  endDrag();
+  swallowUntilUp = false;
+  if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const col = e.target.closest('.g-col');
+  if (!col || e.target !== col || !writable().length) return; // empty space only: never on an event
+  const r = col.getBoundingClientRect();
+  drag = { id: e.pointerId, col, day: parseYMD(col.dataset.col), x: e.clientX, y: e.clientY, a: minuteAtY(e.clientY - r.top, r.height), moving: false, preview: null, span: null, back: document.activeElement };
+});
+$('body').addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.col.isConnected) { endDrag(); return; }
+  if (!drag.moving) {
+    if (!isDragMove(e.clientX - drag.x, e.clientY - drag.y)) return;
+    drag.moving = true;
+    try { drag.col.setPointerCapture(drag.id); } catch { /* still works without */ }
+    getSelection()?.removeAllRanges();
+    $app.dataset.dragging = '';
+    drag.preview = document.createElement('div');
+    drag.preview.className = 'drag-preview';
+    drag.preview.setAttribute('aria-hidden', 'true');
+    drag.col.append(drag.preview);
+    addEventListener('keydown', onDragKey, true);
+  }
+  e.preventDefault();
+  dragTo(e.clientY);
+});
+$('body').addEventListener('pointerup', (e) => {
+  if (swallowUntilUp) { swallowUntilUp = false; swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); }
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  if (!d.moving) { drag = null; return; } // a click: the click handler does what it always did
+  dragTo(e.clientY);
+  const { start, end } = d.span;
+  endDrag();
+  swallowUntilUp = false; swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
+  newEvent(atMinute(d.day, start), false, atMinute(d.day, end), d.back);
+});
+$('body').addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { endDrag(); swallowUntilUp = false; } });
+$('body').addEventListener('lostpointercapture', (e) => { if (drag?.moving && e.pointerId === drag.id) endDrag(); });
+$('body').addEventListener('click', (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener('blur', () => endDrag());
+
+// ---------- context menus ----------
+// Right-click (or the context-menu key) on an event offers what its sheet allows; on a blank slot,
+// a new event there. Editable fields and anything else keep the browser's own menu.
+function occMenu(o, el) {
+  const label = { open: 'Open', edit: 'Edit Event', delete: 'Delete Event…', accepted: 'Accept', tentative: 'Maybe', declined: 'Decline' };
+  const run = {
+    open: () => eventSheet(o, false, el), edit: () => eventSheet(o, false, el), delete: () => deleteOcc(o, el),
+    accepted: () => respond(o, 'accepted'), tentative: () => respond(o, 'tentative'), declined: () => respond(o, 'declined'),
+  };
+  const items = [];
+  for (const k of occActions(o)) {
+    if (k === 'delete' || (k === 'accepted' && items.length)) items.push({ separator: true });
+    items.push({ label: label[k], icon: k === 'delete' ? 'trash' : k === 'edit' ? 'edit' : undefined, danger: k === 'delete', onSelect: run[k] });
+  }
+  return items;
+}
+function menuAt(e) {
+  const ev = e.target.closest('[data-occ]');
+  if (ev) { const o = occOf(ev.dataset.occ); return o ? occMenu(o, ev) : null; }
+  if (!writable().length) return null;
+  const col = e.target.closest('.g-col');
+  if (col) { const at = slotAt(col, e.clientY); return [{ label: `New Event at ${fmtTime(at)}`, icon: 'plus', onSelect: () => newEvent(at) }]; }
+  const adc = e.target.closest('[data-slot-day]');
+  if (adc) { const d = parseYMD(adc.dataset.slotDay); return [{ label: 'New All-Day Event', icon: 'plus', onSelect: () => newEvent(d, true) }]; }
+  const mc = e.target.closest('.mc');
+  if (mc && !phoneQ.matches) { const d = parseYMD(mc.dataset.day); return [{ label: `New Event on ${fmtDayShort(d)}`, icon: 'plus', onSelect: () => newEvent(atHour(d, 9)) }]; }
+  return null;
+}
+$('body').addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  const items = menuAt(e);
+  if (!items) return;
+  e.preventDefault();
+  endDrag(); swallowUntilUp = false;
+  // The context-menu key gives no pointer position: open under the focused element instead.
+  const key = e.clientX === 0 && e.clientY === 0;
+  showMenu(items, key ? { anchor: e.target.closest('button') || e.target } : { x: e.clientX, y: e.clientY });
+});
 
 $('add').addEventListener('click', () => {
   const n = new Date();
@@ -334,15 +459,23 @@ document.addEventListener('keydown', (e) => {
   const k = { d: 'day', w: 'week', m: 'month', l: 'list' }[e.key];
   if (k) { e.preventDefault(); go(state.day, k); }
   if (e.key === 't') go(today());
-  if (e.key === 'ArrowLeft') go(step(state.view, state.day, -1));
-  if (e.key === 'ArrowRight') go(step(state.view, state.day, 1));
+  if (e.key === 'ArrowLeft') stepBy(-1);
+  if (e.key === 'ArrowRight') stepBy(1);
   if (e.key === 'n') { e.preventDefault(); $('add').click(); }
 });
-phoneQ.addEventListener('change', () => draw());
+// The narrow week reads another range, so a resize across the phone width reads again (same view).
+phoneQ.addEventListener('change', () => { endDrag(); show(); });
 
 // ---------- dialogs ----------
 
-function dialog(heading, content, sheet = false) {
+/** Puts focus back on el, or on the redrawn chip of the same event when el was replaced. */
+function restoreFocus(el) {
+  if (!el || el === document.body) return;
+  if (!el.isConnected && el.dataset?.occ) el = $('body').querySelector(`[data-occ="${CSS.escape(el.dataset.occ)}"]`);
+  if (el?.isConnected && !document.querySelector('dialog[open]')) el.focus({ preventScroll: true });
+}
+
+function dialog(heading, content, sheet = false, back = document.activeElement) {
   const el = document.createElement(sheet ? 'sol-sheet' : 'sol-dialog');
   el.setAttribute('heading', heading);
   const box = document.createElement('div');
@@ -350,16 +483,16 @@ function dialog(heading, content, sheet = false) {
   el.append(box);
   document.body.append(el);
   render(box, content);
-  el.addEventListener('close', () => el.remove());
+  el.addEventListener('close', () => { el.remove(); setTimeout(() => restoreFocus(back), 0); });
   el.show();
   return { el, box, close: () => el.close() };
 }
 
 /** Asks for one of several answers; resolves to its value, or null when dismissed. */
-function choose(title, body, options) {
+function choose(title, body, options, back) {
   return new Promise((resolve) => {
     let done = false;
-    const d = dialog(title, html`${body ? html`<p>${body}</p>` : ''}<div class="dlg-actions stack">${options.map(([v, label, kind]) => html`<button type="button" class="${kind || ''}" data-v="${v}">${label}</button>`)}<button type="button" data-v="">Cancel</button></div>`);
+    const d = dialog(title, html`${body ? html`<p>${body}</p>` : ''}<div class="dlg-actions stack">${options.map(([v, label, kind]) => html`<button type="button" class="${kind || ''}" data-v="${v}">${label}</button>`)}<button type="button" data-v="">Cancel</button></div>`, false, back ?? document.activeElement);
     const finish = (v) => { if (!done) { done = true; resolve(v); } d.close(); };
     d.box.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) finish(b.dataset.v || null); });
     d.el.addEventListener('close', () => finish(null));
@@ -515,17 +648,34 @@ async function shareDialog(c) {
 
 // ---------- the event sheet ----------
 
-function newEvent(at, allDay = false) {
+function newEvent(at, allDay = false, until = null, back = document.activeElement) {
   const cals = writable().filter((c) => c.shown !== false);
   const cal = cals[0] || writable()[0];
-  const end = allDay ? addDays(at, 1) : new Date(+at + 3600e3);
+  const end = allDay ? addDays(at, 1) : until && until > at ? until : new Date(+at + 3600e3);
   const o = { id: '', title: '', all_day: allDay, start: allDay ? ymd(at) : at.toISOString(), end: allDay ? ymd(end) : end.toISOString(), tz: ZONE, calendar: cal?.id || '', alerts: [], repeat: '', location: '', notes: '', mode: cal ? cal.mode : 'owner' };
-  eventSheet(o, true);
+  eventSheet(o, true, back);
 }
 
-async function openEvent(id) {
+async function openEvent(id, back) {
   const o = occOf(id);
-  if (o) eventSheet(o, false);
+  if (o) eventSheet(o, false, back);
+}
+
+async function respond(o, response) {
+  const res = await act('calendar.respond', { invite: o.invite, response });
+  if (res) toast(res.status === 'accepted' ? 'Accepted' : res.status === 'declined' ? 'Declined' : 'Answered maybe');
+}
+
+/** Deletes an occurrence after the usual confirmation (repeating ones ask which). before runs once confirmed. */
+async function deleteOcc(o, back, before = () => {}) {
+  let span = 'all';
+  if (o.recurring) {
+    span = await choose('Delete a repeating event', `“${o.title}”`, [['this', 'Delete This Event Only', 'danger primary'], ['following', 'Delete All Future Events', 'danger'], ['all', 'Delete All Events', 'danger']], back);
+    if (!span) return;
+  } else if (!(await choose(`Delete “${o.title}”?`, 'It is deleted on every device.', [['yes', 'Delete Event', 'danger primary']], back))) return;
+  before();
+  const r = await act('calendar.delete', { id: o.recurring ? o.id : o.event, span });
+  if (r) toast('Deleted');
 }
 
 function opts(list, cur) {
@@ -603,14 +753,14 @@ function formArgs(f) {
   return a;
 }
 
-function eventSheet(o, isNew) {
+function eventSheet(o, isNew, back = document.activeElement) {
   const heading = isNew ? 'New Event' : o.mode === 'invite' ? 'Invitation' : o.mode === 'read' ? 'Event' : 'Edit Event';
-  const d = dialog(heading, eventForm(o, isNew), true);
+  const d = dialog(heading, eventForm(o, isNew), true, back);
   d.el.classList.add('ev-sheet');
   const f = d.box.querySelector('form');
   d.box.addEventListener('click', async (e) => {
     const r = e.target.closest('[data-rsvp]');
-    if (r) { d.close(); const res = await act('calendar.respond', { invite: o.invite, response: r.dataset.rsvp }); if (res) toast(res.status === 'accepted' ? 'Accepted' : res.status === 'declined' ? 'Declined' : 'Answered maybe'); }
+    if (r) { d.close(); await respond(o, r.dataset.rsvp); }
   });
   if (!f) return;
   if (isNew) setTimeout(() => f.elements.title.focus(), 60);
@@ -654,16 +804,7 @@ function eventSheet(o, isNew) {
     }
     await act('calendar.update', { ...a, id, span });
   });
-  d.box.querySelector('[data-delete]')?.addEventListener('click', async () => {
-    let span = 'all';
-    if (o.recurring) {
-      span = await choose('Delete a repeating event', '', [['this', 'Delete This Event Only', 'danger primary'], ['following', 'Delete All Future Events', 'danger'], ['all', 'Delete All Events', 'danger']]);
-      if (!span) return;
-    } else if (!(await choose(`Delete “${o.title}”?`, 'It is deleted on every device.', [['yes', 'Delete Event', 'danger primary']]))) return;
-    d.close();
-    const r = await act('calendar.delete', { id: o.recurring ? o.id : o.event, span });
-    if (r) toast('Deleted');
-  });
+  d.box.querySelector('[data-delete]')?.addEventListener('click', (e) => deleteOcc(o, e.currentTarget, () => d.close()));
 }
 
 // ---------- start ----------

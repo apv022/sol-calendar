@@ -3,6 +3,7 @@ import { test, assert } from '../../../ui/kit/testing.js';
 import {
   ymd, parseYMD, addDays, addMonths, startOfWeek, monthGrid, viewRange, step, onDay, inAllDayRow, layoutDay, layoutAllDay,
   agendaDays, dayLabel, timeLabel, wallIn, hhmm, alertLabel, repeatLabel, daysBetween,
+  gridSpan, COMPACT_DAYS, SNAP_MIN, isDragMove, minuteAtY, dragSpan, atMinute, minLength, occActions,
 } from '../ui/dates.js';
 
 const D = (s) => parseYMD(s);
@@ -106,4 +107,79 @@ test('wall time in a zone', () => {
   assert.deepEqual(wallIn(t, 'UTC'), { date: '2026-11-24', time: '17:30' });
   assert.deepEqual(wallIn(t, 'Asia/Tokyo'), { date: '2026-11-25', time: '02:30' });
   assert.deepEqual(wallIn(new Date(Date.UTC(2026, 6, 1, 16, 0)), 'America/Los_Angeles'), { date: '2026-07-01', time: '09:00' });
+});
+
+test('a phone week is a few days from the chosen one; a desktop week is the whole week', () => {
+  const d = D('2026-11-22'); // a Sunday
+  assert.deepEqual([ymd(gridSpan('week', d).from), gridSpan('week', d).days], ['2026-11-16', 7]);
+  assert.deepEqual([ymd(gridSpan('week', d, 1, true).from), gridSpan('week', d, 1, true).days], ['2026-11-22', COMPACT_DAYS]);
+  assert.deepEqual([ymd(gridSpan('day', d, 1, true).from), gridSpan('day', d, 1, true).days], ['2026-11-22', 1]);
+  const r = viewRange('week', d, 1, true);
+  assert.equal(ymd(r.from), '2026-11-22');
+  assert.equal(ymd(r.to), '2026-11-25', 'the narrow week reads the days it shows, across the week boundary');
+  assert.equal(ymd(step('week', d, 1, true)), '2026-11-25');
+  assert.equal(ymd(step('week', d, -1, true)), '2026-11-19');
+  assert.equal(ymd(step('week', d, 1)), '2026-11-29', 'desktop still steps a week');
+  assert.equal(ymd(viewRange('month', d, 1, true).from), '2026-10-26', 'other views ignore compact');
+});
+
+test('drag spans snap to slots and work in either direction', () => {
+  assert.equal(SNAP_MIN, 30, 'the same slots a click in the grid uses');
+  assert.deepEqual(dragSpan(9 * 60 + 10, 10 * 60 + 40), { start: 540, end: 660 }, 'down to 9:00, through the 10:30 slot');
+  assert.deepEqual(dragSpan(10 * 60 + 40, 9 * 60 + 10), { start: 540, end: 660 }, 'reverse drag gives the same range');
+  assert.deepEqual(dragSpan(9 * 60 + 5, 9 * 60 + 20), { start: 540, end: 570 }, 'inside one slot is one slot');
+  assert.deepEqual(dragSpan(600, 600, 15), { start: 600, end: 615 }, 'another increment');
+  assert.equal(minuteAtY(240, 1152), 300);
+});
+
+test('a small movement is a click, not a drag', () => {
+  assert.ok(!isDragMove(0, 0));
+  assert.ok(!isDragMove(3, 2), 'jitter under the slop');
+  assert.ok(isDragMove(0, 6));
+  assert.ok(isDragMove(-5, -5), 'upwards counts too');
+});
+
+test('drags stop at the day boundary', () => {
+  const day = D('2026-11-20');
+  const down = dragSpan(23 * 60, 26 * 60);
+  assert.deepEqual(down, { start: 1380, end: 1440 }, 'past the bottom ends at midnight');
+  assert.equal(ymd(atMinute(day, down.end)), '2026-11-21');
+  assert.equal(atMinute(day, down.end).getHours(), 0);
+  assert.deepEqual(dragSpan(60, -90), { start: 0, end: 90 }, 'past the top starts at midnight');
+  assert.equal(+atMinute(day, 0), +day);
+});
+
+test('drag times are wall times on DST days', () => {
+  for (const s of ['2026-03-08', '2026-03-29', '2026-11-01', '2026-10-25']) { // US and EU changes
+    const day = D(s);
+    const { start, end } = dragSpan(9 * 60, 10 * 60 + 59);
+    const a = atMinute(day, start), b = atMinute(day, end);
+    assert.deepEqual([ymd(a), a.getHours(), a.getMinutes()], [s, 9, 0], s + ' start');
+    assert.deepEqual([ymd(b), b.getHours(), b.getMinutes()], [s, 11, 0], s + ' end');
+    const late = atMinute(day, 23 * 60 + 30);
+    assert.deepEqual([ymd(late), late.getHours(), late.getMinutes()], [s, 23, 30], s + ' late slot stays on the day');
+  }
+});
+
+test('short events are drawn tall enough to hit, and overlaps still split', () => {
+  assert.equal(minLength(48), 30);
+  assert.equal(minLength(44), 33);
+  assert.equal(minLength(200), 20, 'never under the old minimum');
+  const day = D('2026-11-20');
+  const l = layoutDay([
+    timed('a', '2026-11-20T09:00', '2026-11-20T09:05'),
+    timed('b', '2026-11-20T09:10', '2026-11-20T09:15'),
+    timed('c', '2026-11-20T09:40', '2026-11-20T10:00'),
+  ], day, minLength(48));
+  const by = Object.fromEntries(l.map((x) => [x.o.id, x]));
+  assert.equal(by.a.height, 30);
+  assert.ok(by.a.width === 0.5 && by.b.left === 0.5, 'drawn heights that overlap share the row instead of covering each other');
+  assert.equal(by.c.left, 0, 'c starts after a\'s drawn end and takes its column');
+});
+
+test('context menus offer only what the event allows', () => {
+  assert.deepEqual(occActions({ mode: 'owner' }), ['edit', 'delete']);
+  assert.deepEqual(occActions({ mode: 'write' }), ['edit', 'delete'], 'co-authors edit like the sheet lets them');
+  assert.deepEqual(occActions({ mode: 'read' }), ['open'], 'read-only calendars open, never edit or delete');
+  assert.deepEqual(occActions({ mode: 'invite' }), ['open', 'accepted', 'tentative', 'declined']);
 });
