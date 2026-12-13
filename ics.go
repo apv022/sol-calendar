@@ -14,8 +14,9 @@ import (
 
 // iCalendar (RFC 5545) export and import (design/apps/CALENDAR.md "Import and export"). Export
 // writes VEVENTs with DTSTART/DTEND (TZID wall times, or VALUE=DATE), RRULE, EXDATE, overrides as
-// RECURRENCE-ID events, VALARMs and escaped, folded text; VTIMEZONE blocks are not written (every
-// common reader resolves IANA TZIDs itself). Import reads the same and more (DURATION, UTC and
+// RECURRENCE-ID events, VALARMs and escaped, folded text, with a VTIMEZONE for every TZID it uses
+// (RFC 5545 asks for one; Outlook needs it, readers with their own zone database ignore it). Import
+// reads the same and more (DURATION, UTC and
 // floating times, Windows zone names) and matches events by UID, writing only what differs, so
 // importing a file twice changes nothing and two devices importing it converge.
 
@@ -49,7 +50,16 @@ func fold(line string, sb *strings.Builder) {
 	sb.WriteString("\r\n")
 }
 
-type icsWriter struct{ sb strings.Builder }
+type icsWriter struct {
+	sb    strings.Builder
+	zones map[string]*zoneUse // TZIDs the events used, for their VTIMEZONEs
+}
+
+// zoneUse is the span of years a TZID's VTIMEZONE must describe.
+type zoneUse struct {
+	from, to  int
+	recurring bool
+}
 
 func (w *icsWriter) line(s string) { fold(s, &w.sb) }
 
@@ -61,12 +71,130 @@ func (w *icsWriter) when(name string, t time.Time, allDay bool, tz string) {
 	case tz != "" && tz != "UTC":
 		if l, err := loadZone(tz, time.UTC); err == nil {
 			w.line(name + ";TZID=" + tz + ":" + t.In(l).Format("20060102T150405"))
+			w.useZone(tz, t.In(l).Year(), false)
 			return
 		}
 		fallthrough
 	default:
 		w.line(name + ":" + t.UTC().Format(ridTime))
 	}
+}
+
+func (w *icsWriter) useZone(tz string, year int, recurring bool) {
+	if w.zones == nil {
+		w.zones = map[string]*zoneUse{}
+	}
+	u := w.zones[tz]
+	if u == nil {
+		u = &zoneUse{from: year, to: year}
+		w.zones[tz] = u
+	}
+	u.from, u.to, u.recurring = min(u.from, year), max(u.to, year), u.recurring || recurring
+}
+
+// zoneYearsAhead is how far past the later of its last event and now a VTIMEZONE describes the
+// changes of a zone with repeating events (they can run on forever; readers that need the block
+// get a decade of exact changes).
+const zoneYearsAhead = 10
+
+// vtimezone writes a VTIMEZONE for tz with every offset change from the start of year from to the
+// end of year to, as explicit STANDARD and DAYLIGHT observances (exact, also for historical rule
+// changes), or one STANDARD observance when the offset never changes.
+func (w *icsWriter) vtimezone(tz string, from, to int) {
+	loc, err := loadZone(tz, time.UTC)
+	if err != nil {
+		return
+	}
+	start, end := time.Date(from, 1, 1, 0, 0, 0, 0, loc), time.Date(to+1, 1, 1, 0, 0, 0, 0, loc)
+	w.line("BEGIN:VTIMEZONE")
+	w.line("TZID:" + tz)
+	trans := zoneTransitions(start, end)
+	if len(trans) == 0 {
+		name, off := start.Zone()
+		w.observance("STANDARD", time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC), off, off, name)
+	}
+	for _, t := range trans {
+		kind := "STANDARD"
+		if t.dst {
+			kind = "DAYLIGHT"
+		}
+		// DTSTART is the wall time the change happens at, on the clock before it.
+		w.observance(kind, t.at.Add(time.Duration(t.from)*time.Second).UTC(), t.from, t.to, t.name)
+	}
+	w.line("END:VTIMEZONE")
+}
+
+func (w *icsWriter) observance(kind string, wall time.Time, from, to int, name string) {
+	w.line("BEGIN:" + kind)
+	w.line("DTSTART:" + wall.Format("20060102T150405"))
+	w.line("TZOFFSETFROM:" + icsOffset(from))
+	w.line("TZOFFSETTO:" + icsOffset(to))
+	if name != "" {
+		w.line("TZNAME:" + icsEscape(name))
+	}
+	w.line("END:" + kind)
+}
+
+// icsOffset is a UTC offset in seconds as RFC 5545 writes it: +hhmm, or +hhmmss.
+func icsOffset(sec int) string {
+	sign := "+"
+	if sec < 0 {
+		sign, sec = "-", -sec
+	}
+	s := sign + twoDigits(sec/3600) + twoDigits(sec/60%60)
+	if sec%60 != 0 {
+		s += twoDigits(sec % 60)
+	}
+	return s
+}
+
+func twoDigits(n int) string {
+	if n < 10 {
+		return "0" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
+}
+
+type zoneTransition struct {
+	at       time.Time // the first instant of the new offset
+	from, to int       // offsets in seconds
+	name     string    // the abbreviation after the change
+	dst      bool
+}
+
+// zoneTransitions finds a location's offset changes in [start, end): day by day, then to the second.
+func zoneTransitions(start, end time.Time) []zoneTransition {
+	var out []zoneTransition
+	same := func(a, b time.Time) bool {
+		an, ao := a.Zone()
+		bn, bo := b.Zone()
+		return an == bn && ao == bo && a.IsDST() == b.IsDST()
+	}
+	for t := start; t.Before(end); {
+		next := t.Add(24 * time.Hour)
+		if !same(t, next) {
+			lo, hi := t, next // lo has the old zone, hi the new one
+			for hi.Sub(lo) > time.Second {
+				mid := lo.Add(hi.Sub(lo) / 2).Truncate(time.Second)
+				if mid.Equal(lo) {
+					break
+				}
+				if same(lo, mid) {
+					lo = mid
+				} else {
+					hi = mid
+				}
+			}
+			_, from := lo.Zone()
+			name, to := hi.Zone()
+			if !hi.Before(end) {
+				break
+			}
+			out = append(out, zoneTransition{at: hi, from: from, to: to, name: name, dst: hi.IsDST()})
+		}
+		t = next
+	}
+	return out
 }
 
 func (w *icsWriter) rid(name, rid string) {
@@ -112,6 +240,9 @@ func (w *icsWriter) event(e *Event, uid, calName, recurrenceID string, stamp tim
 		w.line("DESCRIPTION:" + icsEscape(e.Notes))
 	}
 	if e.rule != nil && recurrenceID == "" {
+		if !e.AllDay && e.TZ != "" && e.TZ != "UTC" && w.zones[e.TZ] != nil {
+			w.zones[e.TZ].recurring = true
+		}
 		w.line("RRULE:" + e.rule.String())
 		for _, x := range e.Exdates {
 			w.rid("EXDATE", x)
@@ -134,15 +265,9 @@ func (w *icsWriter) event(e *Event, uid, calName, recurrenceID string, stamp tim
 }
 
 // exportICS writes calendars as one VCALENDAR; with more than one, each event names its calendar.
+// The events are written first so their zones are known, then go after the VTIMEZONEs.
 func (a *App) exportICS(cals []*calState) string {
 	w := &icsWriter{}
-	w.line("BEGIN:VCALENDAR")
-	w.line("VERSION:2.0")
-	w.line("PRODID:-//Sol//Calendar//EN")
-	w.line("CALSCALE:GREGORIAN")
-	if len(cals) == 1 {
-		w.line("X-WR-CALNAME:" + icsEscape(cals[0].info.Name))
-	}
 	stamp := a.clock.Now()
 	for _, cs := range cals {
 		name := ""
@@ -159,8 +284,25 @@ func (a *App) exportICS(cals []*calState) string {
 			}
 		}
 	}
-	w.line("END:VCALENDAR")
-	return w.sb.String()
+	out := &icsWriter{}
+	out.line("BEGIN:VCALENDAR")
+	out.line("VERSION:2.0")
+	out.line("PRODID:-//Sol//Calendar//EN")
+	out.line("CALSCALE:GREGORIAN")
+	if len(cals) == 1 {
+		out.line("X-WR-CALNAME:" + icsEscape(cals[0].info.Name))
+	}
+	for _, tz := range sortedKeys(w.zones) {
+		u := w.zones[tz]
+		to := u.to
+		if u.recurring {
+			to = max(to, stamp.Year()) + zoneYearsAhead
+		}
+		out.vtimezone(tz, u.from, to)
+	}
+	out.sb.WriteString(w.sb.String())
+	out.line("END:VCALENDAR")
+	return out.sb.String()
 }
 
 func (a *App) actExport(_ context.Context, c sol.Call) (any, error) {

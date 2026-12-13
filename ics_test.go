@@ -155,3 +155,56 @@ func TestDurationAndZones(t *testing.T) {
 		}
 	}
 }
+
+// Every TZID in an export has its VTIMEZONE (RFC 5545 3.6.5), before the events, with the zone's
+// exact offset changes; a zone without changes gets one observance.
+func TestExportWritesVTimezones(t *testing.T) {
+	e := newEnv(t)
+	a := start(t, e.alice.Devices[0], e.clk, "", false, "America/Los_Angeles")
+	work := calID(t, a, "Work")
+	add(t, a, map[string]any{"calendar": work, "title": "Standup", "start": "2026-11-16T09:00", "repeat": "weekdays"})
+	add(t, a, map[string]any{"calendar": work, "title": "Tokyo call", "start": "2026-11-20T17:00", "zone": "Asia/Tokyo"})
+	add(t, a, map[string]any{"calendar": work, "title": "Offsite", "start": "2026-11-23", "end": "2026-11-25"})
+	ics := call(t, a, "calendar.export", nil)["ics"].(string)
+	block := func(tz string) string {
+		i := strings.Index(ics, "BEGIN:VTIMEZONE\r\nTZID:"+tz+"\r\n")
+		if i < 0 {
+			t.Fatalf("no VTIMEZONE for %s:\n%s", tz, ics)
+		}
+		return ics[i : i+strings.Index(ics[i:], "END:VTIMEZONE")]
+	}
+	la := block("America/Los_Angeles")
+	for _, want := range []string{
+		"BEGIN:DAYLIGHT\r\nDTSTART:20270314T020000\r\nTZOFFSETFROM:-0800\r\nTZOFFSETTO:-0700\r\nTZNAME:PDT\r\nEND:DAYLIGHT",
+		"BEGIN:STANDARD\r\nDTSTART:20261101T020000\r\nTZOFFSETFROM:-0700\r\nTZOFFSETTO:-0800\r\nTZNAME:PST\r\nEND:STANDARD",
+		"DTSTART:20260308T020000",
+	} {
+		if !strings.Contains(la, want) {
+			t.Errorf("Los Angeles is missing %q:\n%s", want, la)
+		}
+	}
+	if !strings.Contains(la, "DTSTART:2036") {
+		t.Errorf("a repeating event's zone is described years ahead:\n%s", la)
+	}
+	if strings.Contains(la, "DTSTART:2025") {
+		t.Errorf("years before the first event are left out:\n%s", la)
+	}
+	tokyo := block("Asia/Tokyo")
+	if !strings.Contains(tokyo, "BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0900\r\nTZOFFSETTO:+0900\r\nTZNAME:JST\r\nEND:STANDARD") || strings.Contains(tokyo, "DAYLIGHT") {
+		t.Errorf("Tokyo:\n%s", tokyo)
+	}
+	if strings.Index(ics, "BEGIN:VTIMEZONE") > strings.Index(ics, "BEGIN:VEVENT") || strings.Count(ics, "BEGIN:VTIMEZONE") != 2 {
+		t.Errorf("one VTIMEZONE per zone used, before the events:\n%s", ics)
+	}
+	// Readers that resolve the TZIDs themselves still get the same events back.
+	b := start(t, e.bob.Devices[0], e.clk, "", false, "Europe/Berlin")
+	if imp := call(t, b, "calendar.import", map[string]any{"ics": ics}); imp["added"] != 3.0 {
+		t.Errorf("import: %v", imp)
+	}
+	if got := icsOffset(-(5*3600 + 30*60)); got != "-0530" {
+		t.Errorf("offset: %s", got)
+	}
+	if got := icsOffset(19800 + 7); got != "+053007" {
+		t.Errorf("offset with seconds: %s", got)
+	}
+}
