@@ -15,7 +15,3 @@ the browser via touch-action: pan-y), month overflow opening the day, no horizon
 Still to check on an Android phone: swiping between weeks and months feels right and never fights
 vertical scrolling in the day grid, month agenda and list; long-press on an event opens its menu;
 tap targets; the date picker opened from the title.
-
-## From the plan
-
-An invite picker using people/contacts, and time zones (VTIMEZONE) in exported .ics files.

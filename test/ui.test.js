@@ -415,6 +415,54 @@ test('search finds events by words and opens the one picked on its day', async (
   dialogOpen(win).closest('sol-sheet').close();
 });
 
+// ---------- invitations ----------
+
+const PEOPLE = [{ id: 'p-bob', name: 'Bob' }, { id: 'p-maya', name: 'Maya', petname: 'Maya R' }];
+
+test('invite picker: ticks people from Sol, and only Invite calls calendar.invite', async () => {
+  const occ = WEEK();
+  occ[1].attendees = [{ person: 'p-bob', name: 'Bob', status: 'accepted' }];
+  const win = await open('#/week/2026-11-25', { occurrences: occ, people: PEOPLE, handlers: { 'calendar.invite': (a) => ({ event: { ...occ[1], attendees: a.remove ? [] : [{ person: 'p-maya', name: 'Maya', status: 'invited' }, { person: 'p-bob', name: 'Bob', status: 'accepted' }] } }) } });
+  chip(win, 'budget').click();
+  const inv = await until(() => dialogOpen(win)?.querySelector('[data-invite]'), 'the Invite button');
+  assert.ok(/Bob \(accepted\)/.test(dialogOpen(win).textContent), 'shows who answered what');
+  inv.click();
+  const box = await until(() => win.document.querySelector('.invite-form'), 'the picker');
+  const boxes = [...box.querySelectorAll('input[name="p"]')];
+  assert.deepEqual(boxes.map((b) => [b.value, b.checked]), [['p-bob', true], ['p-maya', false]]);
+  assert.ok(/Maya R/.test(box.textContent), 'petnames first');
+  box.querySelector('[data-cancel]').click();
+  await sleep(20);
+  assert.equal(calls(win, 'calendar.invite').length, 0, 'Cancel writes nothing');
+  inv.click();
+  const box2 = await until(() => win.document.querySelector('.invite-form'), 'the picker again');
+  box2.querySelector('input[value="p-maya"]').click();
+  box2.querySelector('input[value="p-bob"]').click();
+  box2.querySelector('button[type="submit"]').click();
+  await until(() => calls(win, 'calendar.invite').length === 2, 'both calls');
+  assert.deepEqual(calls(win, 'calendar.invite').map((c) => c.args), [{ id: 'budget', people: ['p-maya'] }, { id: 'budget', people: ['p-bob'], remove: true }]);
+  await until(() => !win.document.querySelector('.invite-form'), 'the picker to close');
+  assert.ok(dialogOpen(win)?.querySelector('form.ev-form'), 'back on the event sheet');
+  assert.equal(writes(win).filter((c) => c.name !== 'calendar.invite').length, 0, 'the event itself was not saved');
+});
+
+test('invite picker: not for read-only events; also in the right-click menu', async () => {
+  const win = await open('#/week/2026-11-25', { people: PEOPLE });
+  chip(win, 'ro').click();
+  await until(() => dialogOpen(win), 'the sheet');
+  assert.ok(!dialogOpen(win).querySelector('[data-invite]'));
+  dialogOpen(win).closest('sol-sheet').close();
+  await sleep(20);
+  const c = chip(win, 'budget');
+  const r = c.getBoundingClientRect();
+  c.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+  const item = [...win.document.querySelectorAll('.menu button')].find((b) => /Invite People/.test(b.textContent));
+  assert.ok(item, 'menu offers Invite People…');
+  item.click();
+  await until(() => win.document.querySelector('.invite-form'), 'the picker');
+  win.document.querySelector('.invite-form [data-cancel]').click();
+});
+
 test('every frame kept to the style policy', async () => {
   drop();
   assert.deepEqual([...new Set(violations)], []);

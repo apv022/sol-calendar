@@ -19,7 +19,10 @@ Calendars of events with time zones, repeats, alerts, sharing and invitations. S
 - Alerts post an Inbox notice from one timer for the earliest unfired alert (no polling).
 - Export and import (RFC 5545): `sol do calendar.export --calendar Work > work.ics`,
   `sol do calendar.import --ics "$(cat work.ics)"`. Import matches events by UID, so importing a
-  file twice changes nothing.
+  file twice changes nothing. Exports carry a VTIMEZONE for every zone they use (exact offset
+  changes from the first event's year; a decade past now for repeating events).
+- Invitations: the event sheet's Invite… (and the right-click menu) picks people from Sol's people
+  list and calls `calendar.invite`; only its Invite button writes.
 - Everything the UI does is an action: `sol do --help calendar`.
 
 ## Try the UI without a daemon

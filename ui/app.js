@@ -549,6 +549,7 @@ function occMenu(o, el) {
   const items = [];
   for (const k of occActions(o)) {
     if (k === 'delete' || (k === 'accepted' && items.length)) items.push({ separator: true });
+    if (k === 'delete' && o.mode === 'owner') items.splice(items.length - 1, 0, { label: 'Invite People…', icon: 'people', onSelect: () => invitePicker(o, el) });
     items.push({ label: label[k], icon: k === 'delete' ? 'trash' : k === 'edit' ? 'edit' : undefined, danger: k === 'delete', onSelect: run[k] });
   }
   return items;
@@ -916,9 +917,52 @@ function eventForm(o, isNew) {
       <label class="frow"><span>Second Alert</span><select name="a2">${opts(alertOpts(a2), a2)}</select></label>
     </div>
     <div class="list grp"><textarea name="notes" rows="3" placeholder="Notes" aria-label="Notes" maxlength="20000">${o.notes || ''}</textarea></div>
-    ${o.attendees?.length ? html`<div class="list grp"><div class="frow"><span>Invitees</span><span class="muted">${o.attendees.map((a) => `${a.name || 'Someone'} (${a.status})`).join(', ')}</span></div></div>` : ''}
+    ${o.attendees?.length || (!isNew && o.mode === 'owner') ? html`<div class="list grp"><div class="frow"><span>Invitees</span><span class="invitees">${inviteesView(o)}</span></div></div>` : ''}
     <div class="dlg-actions">${isNew ? '' : html`<button type="button" class="danger" data-delete>Delete Event</button>`}<span class="grow"></span><button type="button" data-cancel>Cancel</button><button class="primary" type="submit">${isNew ? 'Add' : 'Done'}</button></div>
   </form>`;
+}
+
+/** Who is invited and their answers, with Invite… for the owner of an existing event. */
+function inviteesView(o) {
+  const who = (o.attendees || []).map((a) => `${a.name || 'Someone'} (${a.status})`).join(', ');
+  return html`${who ? html`<span class="muted">${who}</span>` : ''}${o.id && o.mode === 'owner' ? html`<button type="button" class="plain" data-invite>${who ? 'Change…' : 'Invite…'}</button>` : ''}`;
+}
+
+/**
+ * Picks the people invited to an event: everyone in Sol's people list, ticked when invited. Only
+ * Invite writes: calendar.invite for those added, and with remove for those taken off. Resolves
+ * to the event as the last action returned it, or null when nothing changed.
+ */
+async function invitePicker(o, back) {
+  let ppl = [];
+  try { ppl = await listPeople(); } catch (e) { fail(e); return null; }
+  const had = new Set((o.attendees || []).map((a) => a.person));
+  const status = Object.fromEntries((o.attendees || []).map((a) => [a.person, a.status]));
+  const name = (p) => p.petname || p.name;
+  return new Promise((resolve) => {
+    const body = ppl.length ? html`<form class="form invite-form"><p class="muted">They get the event in their calendar and can answer.</p>
+      <div class="list">${ppl.map((p) => html`<label class="prow" data-item><input type="checkbox" name="p" value="${p.id}" ${had.has(p.id) ? raw('checked') : ''}><sol-avatar name="${name(p)}"></sol-avatar><span class="pname">${name(p)}</span>${status[p.id] ? html`<span class="muted">${status[p.id]}</span>` : ''}</label>`)}</div>
+      <div class="dlg-actions"><button type="button" data-cancel>Cancel</button><button class="primary" type="submit">Invite</button></div></form>`
+      : html`<div class="empty"><sol-icon name="people"></sol-icon><h3>No one to invite yet</h3><p>Add a person in Sol, then invite them here.</p></div>`;
+    const d = dialog(`Invite to “${o.title}”`, body, false, back);
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } d.close(); };
+    d.el.addEventListener('close', () => finish(null));
+    const f = d.box.querySelector('form');
+    if (!f) return;
+    d.box.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const now = new Set([...f.querySelectorAll('input[name="p"]:checked')].map((i) => i.value));
+      const add = [...now].filter((id) => !had.has(id)), drop = [...had].filter((id) => !now.has(id));
+      if (!add.length && !drop.length) { finish(null); return; }
+      let r = null;
+      if (add.length) r = await act('calendar.invite', { id: o.event, people: add });
+      if (drop.length && (r || !add.length)) r = await act('calendar.invite', { id: o.event, people: drop, remove: true });
+      if (r) toast(add.length && drop.length ? 'Invitations changed' : add.length ? `Invited ${add.length === 1 ? '1 person' : `${add.length} people`}` : 'Invitation taken back');
+      finish(r?.event || null);
+    });
+  });
 }
 
 /** The arguments the form says, for calendar.add or calendar.update. */
@@ -994,6 +1038,13 @@ function eventSheet(o, isNew, back = document.activeElement) {
     await act('calendar.update', { ...a, id, span });
   });
   d.box.querySelector('[data-delete]')?.addEventListener('click', (e) => deleteOcc(o, e.currentTarget, () => d.close()));
+  // Inviting is its own action with its own Invite button; the sheet's Done is unaffected.
+  d.box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-invite]');
+    if (!b) return;
+    const ev = await invitePicker(o, b);
+    if (ev) { o.attendees = ev.attendees || []; render(d.box.querySelector('.invitees'), inviteesView(o)); }
+  });
 }
 
 // ---------- start ----------

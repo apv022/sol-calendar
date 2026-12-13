@@ -206,6 +206,10 @@
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cc); flex: none; }
 .rsvp { width: 100%; margin-top: var(--space-2); }
 
+/* Invitees and the invite picker */
+.invitees { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); min-width: 0; }
+.invite-form .prow { cursor: pointer; }
+
 /* Search */
 .search { display: grid; gap: var(--space-3); }
 .search input { width: 100%; }
