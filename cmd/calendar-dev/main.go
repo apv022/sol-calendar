@@ -28,6 +28,7 @@ import (
 func main() {
 	alice := flag.String("addr", "127.0.0.1:8791", "address of Alice's UI")
 	bob := flag.String("bob", "127.0.0.1:8792", "address of Bob's UI (empty to skip)")
+	flag.BoolVar(&crowded, "crowded", false, "also add a crowded week of overlapping events (for layout checks)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -35,6 +36,9 @@ func main() {
 		log.Fatal(err)
 	}
 }
+
+// crowded adds a busy week: back-to-back and overlapping meetings, long titles and short events.
+var crowded bool
 
 type user struct {
 	p   *memsol.Person
@@ -166,6 +170,20 @@ func seed(alice, bob *user) error {
 	add(alice, home, map[string]any{"title": "Call with Tokyo office", "start": at(1, "17:00"), "zone": "Asia/Tokyo"})
 	add(alice, fam, map[string]any{"title": "Mom's birthday", "start": day(5), "repeat": "yearly", "alerts": []int{1440}})
 	add(alice, fam, map[string]any{"title": "Dinner at grandma's", "start": at(4, "19:00"), "end": at(4, "21:30")})
+	if crowded {
+		for n := -3; n <= 3; n++ {
+			add(alice, work, map[string]any{"title": "Interview: senior platform engineer candidate", "start": at(n, "09:00"), "end": at(n, "10:00"), "location": "Room 2"})
+			add(alice, work, map[string]any{"title": "Budget sync", "start": at(n, "09:30"), "end": at(n, "10:30")})
+			add(alice, home, map[string]any{"title": "Pick up parcel", "start": at(n, "09:45"), "end": at(n, "09:50")})
+			add(alice, work, map[string]any{"title": "Customer call — Northwind", "start": at(n, "13:00"), "end": at(n, "13:15")})
+			add(alice, work, map[string]any{"title": "Architecture deep-dive on the synchronisation protocol", "start": at(n, "13:00"), "end": at(n, "15:00")})
+			add(alice, home, map[string]any{"title": "Run", "start": at(n, "13:30"), "end": at(n, "14:00")})
+			add(alice, fam, map[string]any{"title": "School pickup", "start": at(n, "15:30"), "end": at(n, "16:00")})
+		}
+		add(alice, home, map[string]any{"title": "Holiday with a deliberately very long all-day title", "start": day(-1), "end": day(2)})
+		add(alice, work, map[string]any{"title": "On call", "start": day(0), "end": day(1)})
+		add(alice, fam, map[string]any{"title": "Visitors", "start": day(1), "end": day(4)})
+	}
 	do(alice, "calendar.share", map[string]any{"calendar": fam, "person": "Bob", "mode": "write"})
 	if err := waitFor(func() bool {
 		out, err := bob.do("calendar.list_calendars", nil)

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>calendar ui under test</title>
+<!-- The real UI (ui/index.html, ui/app.js) against fake-sol.js: the import map points the
+     app's absolute imports at the SDK's kit, the app's dates.js and a fake API. -->
+<script type="importmap">
+{"imports": {"/sol.js": "./fake-sol.js", "/kit/kit.js": "../../../ui/kit/kit.js", "/dates.js": "../ui/dates.js"}}
+</script>
+<link rel="stylesheet" href="../../../ui/kit/tokens.css">
+<link rel="stylesheet" href="../../../ui/kit/kit.css">
+<link rel="stylesheet" href="../ui/app.css">
+</head>
+<body>
+<script type="module">
+// Style-policy violations in the frame fail the suite too (the parent reads window.violations).
+window.violations = [];
+document.addEventListener('securitypolicyviolation', (e) => violations.push(`${e.violatedDirective} ${e.sample || ''} ${e.sourceFile}:${e.lineNumber} ${e.blockedURI}`.trim()));
+const src = await (await fetch('../ui/index.html')).text();
+const doc = new DOMParser().parseFromString(src, 'text/html');
+for (const n of doc.body.children) if (n.tagName !== 'SCRIPT') document.body.append(document.importNode(n, true));
+window.appLoaded = import('../ui/app.js');
+</script>
+</body>
+</html>

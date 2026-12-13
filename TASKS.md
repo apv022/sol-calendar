@@ -7,12 +7,15 @@ and anything Sol (Codex) must pin or provide.
 
 ## Verify the interaction pass on a phone
 
-Phone week, drag to create and right-click menus (df7b734) are merged and tested in a desktop
-browser only. Check on Android: moving between weeks by swipe and by the visible previous/next
-buttons, Today, the view picker, month overflow opening the day, and no horizontal overflow at
-360x800.
+Done and tested in a desktop browser only (test/ui.test.js drives the real UI with synthetic
+pointer, touch and key events at 360x800, 768x1024 and 1280x800): phone three-day week, previous/
+next/Today and the view picker always on screen, horizontal swipe to step (vertical scroll left to
+the browser via touch-action: pan-y), month overflow opening the day, no horizontal overflow at
+360x800, drag to create, drag to move and resize (mouse and pen only), right-click menus, search.
+Still to check on an Android phone: swiping between weeks and months feels right and never fights
+vertical scrolling in the day grid, month agenda and list; long-press on an event opens its menu;
+tap targets; the date picker opened from the title.
 
 ## From the plan
 
-Dragging to move and resize existing events (without silently changing a recurring series),
-search, an invite picker, and time zones in exported .ics files.
+An invite picker using people/contacts, and time zones (VTIMEZONE) in exported .ics files.

@@ -92,19 +92,30 @@ export const inAllDayRow = (o) => o.all_day || (new Date(o.end) - new Date(o.sta
 /** Minutes since local midnight. */
 export const minutesOf = (d) => d.getHours() * 60 + d.getMinutes();
 
+/** Minutes a drawn-taller short event may run into the next one before they need two columns. */
+export const LAYOUT_SLACK = 8;
+
 /**
  * Lays out the timed occurrences of one day column, Apple style: clusters of overlapping events
  * share columns, each event takes the first free column and widens into free columns to its
- * right. Returns [{o, top, height, left, width}] in minutes and fractions of the column width.
- * min is the shortest drawn length in minutes (so 5-minute events stay tappable).
+ * right. Returns [{o, top, height, left, width, indent}] in minutes and fractions of the column
+ * width. min is the shortest drawn length in minutes (so 5-minute events stay tappable); a short
+ * event drawn taller than it is does not push a later event into another column when it only
+ * runs a few minutes (LAYOUT_SLACK) into it: it is drawn shorter instead.
+ *
+ * stack (minutes, 0 for none) is for narrow columns: an event that starts at least that long
+ * after an overlapping one is drawn over it, indented one step, instead of beside it, so a busy
+ * hour on a phone keeps readable widths and every title strip stays visible.
  */
-export function layoutDay(occs, day, min = 20) {
+export function layoutDay(occs, day, min = 20, stack = 0) {
   const ds = startOfDay(day), de = addDays(ds, 1);
   const items = occs.map((o) => {
     const { start, end } = occTimes(o);
     const s = Math.max(0, (Math.max(start, ds) - ds) / 6e4);
-    const e = Math.min(24 * 60, Math.max(s + min, (Math.min(end, de) - ds) / 6e4));
-    return { o, s, e };
+    const re = Math.min(24 * 60, Math.max(s, (Math.min(end, de) - ds) / 6e4)); // real end
+    const e = Math.min(24 * 60, Math.max(s + min, re));
+    const fit = Math.max(re, e - LAYOUT_SLACK, s + 1);
+    return { o, s, re, e, block: stack ? Math.min(fit, s + stack) : fit, indent: 0 };
   }).sort((a, b) => a.s - b.s || b.e - a.e);
   const out = [];
   let cluster = [], cols = [], clusterEnd = -1;
@@ -113,22 +124,35 @@ export function layoutDay(occs, day, min = 20) {
     for (const it of cluster) {
       let span = 1;
       for (let c = it.col + 1; c < n; c++) {
-        if (cluster.some((x) => x.col === c && x.s < it.e && x.e > it.s)) break;
+        if (cluster.some((x) => x.col === c && x.s < it.block && x.block > it.s)) break;
         span++;
       }
-      out.push({ o: it.o, top: it.s, height: it.e - it.s, left: it.col / n, width: span / n });
+      it.span = span;
+      it.n = n;
     }
+    for (const it of cluster) { it.left = it.col / it.n; it.width = it.span / it.n; }
     cluster = []; cols = []; clusterEnd = -1;
   };
   for (const it of items) {
     if (cluster.length && it.s >= clusterEnd) flush();
     let c = cols.findIndex((end) => end <= it.s);
-    if (c < 0) { c = cols.length; cols.push(it.e); } else cols[c] = it.e;
+    if (c < 0) { c = cols.length; cols.push(it.block); } else cols[c] = it.block;
     it.col = c;
     cluster.push(it);
-    clusterEnd = Math.max(clusterEnd, it.e);
+    clusterEnd = Math.max(clusterEnd, it.block);
   }
   if (cluster.length) flush();
+  // A later event that starts in the same place as one it really overlaps (only when stacking)
+  // is indented over it; an event drawn taller than it is stops where a later one under it starts.
+  items.forEach((y, i) => {
+    for (const x of items.slice(i + 1)) {
+      const sideBySide = x.left >= y.left + y.width - 1e-9 || y.left >= x.left + x.width - 1e-9;
+      if (sideBySide) continue;
+      if (y.re > x.s && Math.abs(x.left - y.left) < 1e-9) x.indent = Math.max(x.indent, y.indent + 1);
+      else if (y.re <= x.s && y.e > x.s) y.e = Math.max(y.re, x.s);
+    }
+  });
+  for (const it of items) out.push({ o: it.o, top: it.s, height: it.e - it.s, left: it.left, width: it.width, indent: it.indent });
   return out;
 }
 

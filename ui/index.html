@@ -24,8 +24,8 @@
     <header id="bar" class="bar">
       <div class="bar-left">
         <sol-nav></sol-nav>
-        <button id="cals-btn" class="ghost icon-btn phone-only" type="button" aria-label="Calendars"><sol-icon name="list"></sol-icon></button>
-        <h1 id="title" class="title"></h1>
+        <button id="cals-btn" class="ghost icon-btn narrow-only" type="button" aria-label="Calendars"><sol-icon name="list"></sol-icon></button>
+        <h1 class="title"><button id="title" class="title-btn" type="button" title="Go to a date"></button></h1>
       </div>
       <div class="bar-right">
         <div class="nav-btns">
@@ -33,6 +33,7 @@
           <button id="today" class="plain" type="button">Today</button>
           <button id="next" class="ghost icon-btn" type="button" aria-label="Next"><sol-icon name="chevron"></sol-icon></button>
         </div>
+        <button id="search" class="ghost icon-btn" type="button" aria-label="Search events" title="Search (/)"><sol-icon name="search"></sol-icon></button>
         <label class="ghost icon-btn pick" aria-label="Go to a date"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5.5 5.5h13a1.5 1.5 0 011.5 1.5v11.5a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 18.5V7a1.5 1.5 0 011.5-1.5z"/><path d="M4 10h16"/><path d="M8.5 3.5v3"/><path d="M15.5 3.5v3"/></svg><input id="goto" type="date" tabindex="-1" aria-label="Go to a date"></label>
         <button id="add" class="tinted icon-btn" type="button" aria-label="New event"><sol-icon name="plus"></sol-icon></button>
       </div>

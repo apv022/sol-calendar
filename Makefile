@@ -14,4 +14,4 @@ browser-test:
 	mkdir -p "$$tmp/apps/app"; cp -R ui test "$$tmp/apps/app/"; \
 	ln -s "$$sdk/ui" "$$tmp/ui"; ln -s "$$sdk/sdk" "$$tmp/sdk"; \
 	go build -o "$$tmp/browser" github.com/apv022/sol/cmd/browsertest; \
-	cd "$$tmp"; ./browser apps/app/test
+	cd "$$tmp"; SOL_BROWSER="$${SOL_BROWSER:-$$tmp/apps/app/test/firefox.sh}" TZ=America/Los_Angeles ./browser apps/app/test

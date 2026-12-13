@@ -132,7 +132,7 @@ function calendarsView() {
   const inv = state.invitations.length ? [{ id: 'invitations', name: 'Invitations', color: 'gray', shown: state.invitationsShown, mode: 'invite' }] : [];
   return html`
     <h2 class="group-title">My Calendars</h2>
-    <div class="list cals">${mine.length ? mine.map((c) => calRow(c, 'mine')) : html`<div class="crow muted">No calendars yet</div>`}</div>
+    <div class="list cals">${mine.length ? mine.map((c) => calRow(c, 'mine')) : state.live ? html`<div class="crow muted">No calendars yet</div>` : ''}</div>
     ${shared.length ? html`<h2 class="group-title">Shared with Me</h2><div class="list cals">${shared.map((c) => calRow(c, 'shared'))}</div>` : ''}
     ${inv.length ? html`<h2 class="group-title">Invitations</h2><div class="list cals">${inv.map((c) => calRow(c, 'inv'))}</div>` : ''}`;
 }
@@ -191,7 +191,7 @@ function agendaRow(o, day) {
 
 function dayAgenda(d) {
   const items = visibleOcc().filter((o) => onDay(o, d)).sort((a, b) => (b.all_day - a.all_day) || (occTimes(a).start - occTimes(b).start));
-  return html`<h2 class="ag-day">${dayLabel(d, today())}</h2>${items.length ? html`<div class="list ag">${items.map((o) => agendaRow(o, d))}</div>` : html`<p class="muted ag-none">No events</p>`}`;
+  return html`<h2 class="ag-day">${dayLabel(d, today())}</h2>${items.length ? html`<div class="list ag">${items.map((o) => agendaRow(o, d))}</div>` : state.key ? html`<p class="muted ag-none">No events</p>` : ''}`;
 }
 
 function drawList() {
@@ -201,7 +201,7 @@ function drawList() {
   render($('body'), html`<div class="agenda">${days.length ? days.map(({ day, items }) => html`<section class="ag-sec" data-day="${ymd(day)}">
       <h2 class="ag-day ${sameDay(day, t) ? 'is-today' : ''}">${dayLabel(day, t)}</h2>
       <div class="list ag">${items.sort((a, b) => (b.all_day - a.all_day) || (occTimes(a).start - occTimes(b).start)).map((o) => agendaRow(o, day))}</div></section>`)
-    : html`<div class="empty"><h3>No events</h3><p>Nothing in the next six weeks. Tap + to add one.</p></div>`}</div>`);
+    : state.key ? html`<div class="empty"><h3>No events</h3><p>Nothing in the next six weeks. Tap + to add one.</p></div>` : ''}</div>`);
 }
 
 // Day and week: a time grid with an all-day row, hour lines and a now line.
@@ -216,8 +216,11 @@ function drawGrid() {
   const ad = layoutAllDay(top, from, n);
   const now = new Date();
   const phone = phoneQ.matches;
-  // Short events are drawn at least about 24px tall so they stay tappable.
-  const minLen = minLength(parseFloat(getComputedStyle($app).getPropertyValue('--hh')));
+  // Short events are drawn at least about 24px tall so they stay tappable; in narrow columns a
+  // later event stacks over an earlier one once a title strip (about 20px) of it shows.
+  const hh = parseFloat(getComputedStyle($app).getPropertyValue('--hh')) || 48;
+  const minLen = minLength(hh);
+  const stack = stacking(n) ? minLength(hh, 20) : 0;
   render($('body'), html`<div class="grid" data-var-days="${n}" data-var-lanes="${Math.max(ad.lanes, 1)}">
     <div class="g-head"><span class="g-gut"></span>${days.map((d) => html`<button type="button" class="g-day" data-goday="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}><span class="wd">${fmtWeekday(d, phone && n > 3 ? 'narrow' : 'short')}</span><span class="dn">${d.getDate()}</span></button>`)}</div>
     <div class="g-allday"><span class="g-gut">all-day</span><div class="g-adg">${days.map((d, i) => html`<span class="g-adc" data-var-c="${i + 1}" data-slot-day="${ymd(d)}"></span>`)}
@@ -225,19 +228,33 @@ function drawGrid() {
     <div class="g-scroll" id="gscroll"><div class="g-body">
       <div class="g-hours">${Array.from({ length: 24 }, (_, h) => html`<span class="g-h" data-var-h="${h}">${h ? fmtHour(h) : ''}</span>`)}</div>
       <div class="g-cols">${days.map((d) => html`<div class="g-col" data-col="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}>
-        ${layoutDay(timed.filter((o) => onDay(o, d)), d, minLen).map((x) => html`${evChip(x.o, 'tm' + (x.height < 45 ? ' short' : ''), { t: x.top, len: x.height, l: x.left, w: x.width })}<span class="n">${x.o.title}</span><span class="t">${fmtTime(occTimes(x.o).start)}${x.o.location ? html` · ${x.o.location}` : ''}</span></button>`)}
+        ${layoutDay(timed.filter((o) => onDay(o, d)), d, minLen, stack).map((x) => html`${evChip(x.o, 'tm' + (x.height < 45 ? ' short' : ''), { t: x.top, len: x.height, l: x.left, w: x.width, in: x.indent })}<span class="n">${x.o.title}</span><span class="t">${fmtTime(occTimes(x.o).start)}${x.o.location ? html` · ${x.o.location}` : ''}</span>${canResize(x.o, d) ? html`<span class="rs" aria-hidden="true"></span>` : ''}</button>`)}
         ${sameDay(d, t) ? html`<div class="now" data-var-t="${minutesOf(now)}"></div>` : ''}</div>`)}</div>
     </div></div></div>`);
   const sc = $('gscroll');
   const key = state.view + ymd(from);
   if (scrolledFor !== key) {
-    scrolledFor = key;
+    // Until the range's events are known this is only a first guess: scroll again when they are.
+    if (state.key) scrolledFor = key;
     const hh = parseFloat(getComputedStyle(sc).getPropertyValue('--hh')) || 48;
     const first = timed.filter((o) => days.some((d) => onDay(o, d))).map((o) => minutesOf(occTimes(o).start)).sort((a, b) => a - b)[0];
     const at = Math.min(days.some((d) => sameDay(d, t)) ? minutesOf(now) - 120 : 24 * 60, (first ?? 8 * 60) - 30);
     sc.scrollTop = Math.max(0, Math.min(at, 17 * 60) * hh / 60);
   }
 }
+
+/** Whether n day columns are narrow enough (under about 15rem each) to stack overlapping events. */
+let stacked = null;
+function stacking(n) {
+  const w = ($('body').clientWidth || innerWidth) - parseFloat(getComputedStyle($app).getPropertyValue('--gut')) * 16;
+  return (stacked = w / n < 240);
+}
+// A window resize that changes whether columns stack redraws the grid (no other resize matters).
+addEventListener('resize', () => {
+  if (state.view !== 'day' && state.view !== 'week') return;
+  const was = stacked;
+  if (stacking(gridSpan(state.view, state.day, WEEK_START, compact()).days) !== was) draw();
+});
 
 // The now line moves once a minute: a clock, not a data poll.
 (function tick() {
@@ -276,7 +293,11 @@ $('seg').closest('.views').addEventListener('click', (e) => { const b = e.target
 $('today').addEventListener('click', () => go(today()));
 $('seg').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) go(state.day, b.dataset.view); });
 $('goto').addEventListener('change', (e) => { const d = parseYMD(e.target.value); if (d) go(d); });
-$('goto').closest('label').addEventListener('click', (e) => { if (e.target.id !== 'goto') { e.preventDefault(); const g = $('goto'); g.value = ymd(state.day); try { g.showPicker(); } catch { g.focus(); } } });
+function pickDate() { const g = $('goto'); g.value = ymd(state.day); try { g.showPicker(); } catch { g.focus(); } }
+$('goto').closest('label').addEventListener('click', (e) => { if (e.target.id !== 'goto') { e.preventDefault(); pickDate(); } });
+// The title is the date picker too: on a phone it is the only one, to leave room in the bar.
+$('title').addEventListener('click', pickDate);
+$('search').addEventListener('click', () => searchSheet());
 
 $('side').addEventListener('click', onSideClick);
 async function onSideClick(e) {
@@ -320,22 +341,41 @@ function slotAt(col, y) {
   return atMinute(parseYMD(col.dataset.col), dragSpan(m, m).start);
 }
 
-// ---------- drag to create (day and week grids, mouse and pen) ----------
+// ---------- gestures in the day and week grids (mouse and pen) ----------
 // Pressing on empty grid space and dragging previews a range snapped to the grid's slots; letting
-// go opens the usual New Event sheet prefilled, and only its Add calls calendar.add. A press that
+// go opens the usual New Event sheet prefilled, and only its Add calls calendar.add. Pressing on
+// an event you may edit and dragging moves it to another time or another day in view; its bottom
+// edge changes its end. Letting go asks first (a repeating event asks which occurrences, with the
+// sheet's this/following/all) and only Save calls calendar.move or calendar.update. A press that
 // barely moves stays a click. Escape, pointercancel, lost capture, blur and navigation cancel.
-// Touch never starts a drag (it scrolls); tapping a slot and the New Event button still create.
+// Touch never drags (it scrolls, and a horizontal swipe changes the range); tapping a slot, the
+// New Event button and the event sheet do the same things by touch and keyboard.
 let drag = null, drawLate = false, swallowClick = false, swallowUntilUp = false;
+/** Minutes moving and resizing an event snap to. */
+const MOVE_SNAP = 15;
+const snapBy = (m, n) => Math.round(m / n) * n;
+
+/** Whether the chip of o in the column of day may be dragged to move it: editable, timed and starting that day. */
+function canMove(o, day) {
+  return !!o && occActions(o).includes('edit') && !inAllDayRow(o) && sameDay(occTimes(o).start, day);
+}
+/** And to resize it by its bottom edge: it also ends that day (or at the next midnight). */
+function canResize(o, day) {
+  if (!canMove(o, day)) return false;
+  const end = occTimes(o).end;
+  return sameDay(end, day) || +end === +addDays(startOfDay(day), 1);
+}
 
 function endDrag() {
   const d = drag;
   if (!d) return;
   drag = null;
   d.preview?.remove();
+  d.chip?.removeAttribute('data-dragged');
   delete $app.dataset.dragging;
   removeEventListener('keydown', onDragKey, true);
   if (d.moving) swallowUntilUp = true; // the button may still be down: its click must not create
-  try { if (d.col.hasPointerCapture(d.id)) d.col.releasePointerCapture(d.id); } catch { /* gone */ }
+  try { if (d.cap.hasPointerCapture(d.id)) d.cap.releasePointerCapture(d.id); } catch { /* gone */ }
   if (drawLate) { drawLate = false; draw(); }
 }
 function onDragKey(e) {
@@ -343,56 +383,159 @@ function onDragKey(e) {
   e.preventDefault(); e.stopPropagation();
   endDrag();
 }
-function dragTo(y) {
-  const r = drag.col.getBoundingClientRect();
-  drag.span = dragSpan(drag.a, minuteAtY(y - r.top, r.height));
-  const { start, end } = drag.span;
-  drag.preview.style.setProperty('--t', String(start));
-  drag.preview.style.setProperty('--len', String(end - start));
-  drag.preview.textContent = `${fmtTime(atMinute(drag.day, start))} – ${fmtTime(atMinute(drag.day, end))}`;
+function dragTo(x, y) {
+  const d = drag;
+  const r = d.col.getBoundingClientRect();
+  if (d.kind === 'create') {
+    d.span = dragSpan(d.a, minuteAtY(y - r.top, r.height));
+    const { start, end } = d.span;
+    d.preview.style.setProperty('--t', String(start));
+    d.preview.style.setProperty('--len', String(end - start));
+    d.preview.textContent = `${fmtTime(atMinute(d.day, start))} – ${fmtTime(atMinute(d.day, end))}`;
+    return;
+  }
+  const { start, end } = occTimes(d.o);
+  const s0 = minutesOf(start);
+  const e0 = sameDay(end, d.day) ? minutesOf(end) : 24 * 60;
+  const dm = snapBy(minuteAtY(y - r.top, r.height) - d.a, MOVE_SNAP);
+  let col = d.col, s = s0, e = e0;
+  if (d.kind === 'move') {
+    // The column under the pointer (all columns are as wide as the first), clamped to the view.
+    const cols = [...$('body').querySelectorAll('.g-col')];
+    const f = cols[0].getBoundingClientRect();
+    col = cols[Math.max(0, Math.min(cols.length - 1, Math.floor((x - f.left) / f.width)))] || d.col;
+    s = Math.max(0, Math.min(24 * 60 - MOVE_SNAP, s0 + dm));
+    e = Math.min(24 * 60, s + Math.max(MOVE_SNAP, Math.round((end - start) / 6e4)));
+  } else {
+    e = Math.max(s0 + MOVE_SNAP, Math.min(24 * 60, e0 + dm));
+  }
+  const day = parseYMD(col.dataset.col);
+  d.to = d.kind === 'move' ? { start: atMinute(day, s) } : { end: atMinute(day, e) };
+  d.changed = d.kind === 'move' ? s !== s0 || !sameDay(day, d.day) : e !== e0;
+  if (d.preview.parentNode !== col) col.append(d.preview);
+  d.preview.style.setProperty('--t', String(s));
+  d.preview.style.setProperty('--len', String(e - s));
+  d.preview.textContent = `${fmtTime(atMinute(day, s))} – ${fmtTime(atMinute(day, e))}`;
 }
+
 $('body').addEventListener('pointerdown', (e) => {
   endDrag();
   swallowUntilUp = false;
-  if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.pointerType === 'touch') { startSwipe(e); return; }
+  if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const chip = e.target.closest('.ev.tm[data-occ]');
   const col = e.target.closest('.g-col');
-  if (!col || e.target !== col || !writable().length) return; // empty space only: never on an event
+  if (!col) return;
   const r = col.getBoundingClientRect();
-  drag = { id: e.pointerId, col, day: parseYMD(col.dataset.col), x: e.clientX, y: e.clientY, a: minuteAtY(e.clientY - r.top, r.height), moving: false, preview: null, span: null, back: document.activeElement };
+  const base = { id: e.pointerId, col, day: parseYMD(col.dataset.col), x: e.clientX, y: e.clientY, a: minuteAtY(e.clientY - r.top, r.height), moving: false, preview: null, back: document.activeElement };
+  if (chip) {
+    const o = occOf(chip.dataset.occ);
+    const kind = e.target.closest('.rs') ? 'resize' : 'move';
+    if (!(kind === 'resize' ? canResize(o, base.day) : canMove(o, base.day))) return; // read-only: a click opens it
+    drag = { ...base, kind, o, chip, cap: chip, back: chip };
+    return;
+  }
+  if (e.target !== col || !writable().length) return; // empty space only
+  drag = { ...base, kind: 'create', cap: col };
 });
 $('body').addEventListener('pointermove', (e) => {
+  if (swipe && e.pointerId === swipe.id) { moveSwipe(e); return; }
   if (!drag || e.pointerId !== drag.id) return;
   if (!drag.col.isConnected) { endDrag(); return; }
   if (!drag.moving) {
     if (!isDragMove(e.clientX - drag.x, e.clientY - drag.y)) return;
     drag.moving = true;
-    try { drag.col.setPointerCapture(drag.id); } catch { /* still works without */ }
+    try { drag.cap.setPointerCapture(drag.id); } catch { /* still works without */ }
     getSelection()?.removeAllRanges();
-    $app.dataset.dragging = '';
+    $app.dataset.dragging = drag.kind;
     drag.preview = document.createElement('div');
-    drag.preview.className = 'drag-preview';
+    drag.preview.className = drag.kind === 'create' ? 'drag-preview' : 'drag-preview ghost';
+    if (drag.o) { drag.preview.dataset.color = drag.o.color; drag.chip.dataset.dragged = ''; }
     drag.preview.setAttribute('aria-hidden', 'true');
     drag.col.append(drag.preview);
     addEventListener('keydown', onDragKey, true);
   }
   e.preventDefault();
-  dragTo(e.clientY);
+  dragTo(e.clientX, e.clientY);
 });
 $('body').addEventListener('pointerup', (e) => {
+  if (swipe && e.pointerId === swipe.id) { endSwipe(e); return; }
   if (swallowUntilUp) { swallowUntilUp = false; swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); }
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag;
   if (!d.moving) { drag = null; return; } // a click: the click handler does what it always did
-  dragTo(e.clientY);
-  const { start, end } = d.span;
+  dragTo(e.clientX, e.clientY);
+  const ghost = d.kind === 'create' ? null : d.preview;
+  if (ghost && d.changed) d.preview = null; // stays on screen while asking
   endDrag();
   swallowUntilUp = false; swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
-  newEvent(atMinute(d.day, start), false, atMinute(d.day, end), d.back);
+  if (d.kind === 'create') newEvent(atMinute(d.day, d.span.start), false, atMinute(d.day, d.span.end), d.back);
+  else if (d.changed) saveDrag(d, ghost);
 });
-$('body').addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { endDrag(); swallowUntilUp = false; } });
+$('body').addEventListener('pointercancel', (e) => {
+  if (swipe && e.pointerId === swipe.id) cancelSwipe();
+  if (drag && e.pointerId === drag.id) { endDrag(); swallowUntilUp = false; }
+});
 $('body').addEventListener('lostpointercapture', (e) => { if (drag?.moving && e.pointerId === drag.id) endDrag(); });
 $('body').addEventListener('click', (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-addEventListener('blur', () => endDrag());
+addEventListener('blur', () => { endDrag(); cancelSwipe(); });
+
+/** Asks before a dropped move or resize is written; only Save (or a span) calls the action. */
+async function saveDrag(d, ghost) {
+  const o = d.o;
+  const { start, end } = occTimes(o);
+  const ns = d.to.start || start;
+  const ne = d.to.end || new Date(+ns + (end - start));
+  const when = `${fmtDayShort(ns)}, ${fmtTime(ns)} – ${fmtTime(ne)}`;
+  const verb = d.kind === 'move' ? 'Move' : 'Change';
+  const v = o.recurring
+    ? await choose(`${verb} a repeating event`, `“${o.title}” to ${when}`, [['this', 'This Event Only', 'primary'], ['following', 'This and Future Events'], ['all', 'All Events']], d.back)
+    : await choose(`${verb} “${o.title}”?`, when, [['save', 'Save', 'primary']], d.back);
+  ghost?.remove();
+  if (!v) return;
+  const id = o.recurring ? o.id : o.event;
+  const span = o.recurring ? v : '';
+  if (d.kind === 'move') await act('calendar.move', { id, span, start: ns.toISOString() });
+  else await act('calendar.update', { id, span, end: ne.toISOString() });
+}
+
+// ---------- swipe (touch) ----------
+// A horizontal swipe anywhere in the view moves by the view's unit (day, narrow week, week,
+// month); the content follows the finger. The body only claims horizontal pans (touch-action:
+// pan-y in app.css), so vertical scrolling stays the browser's and cancels the swipe.
+let swipe = null;
+/** Pixels a swipe must travel to count, or less when fast. */
+const SWIPE_MIN = 60;
+function startSwipe(e) {
+  cancelSwipe();
+  if (!e.isPrimary || e.target.closest('input, textarea, select, [contenteditable]')) return;
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, dir: '' };
+}
+function moveSwipe(e) {
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  if (!swipe.dir) {
+    if (Math.hypot(dx, dy) < 10) return;
+    swipe.dir = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+    if (swipe.dir === 'v') { swipe = null; return; } // a scroll: never fight it
+    $app.dataset.swiping = '';
+  }
+  swipe.dx = dx;
+  $('body').style.setProperty('--swipe-x', `${dx}px`);
+}
+function cancelSwipe() {
+  swipe = null;
+  delete $app.dataset.swiping;
+  $('body').style.removeProperty('--swipe-x');
+}
+function endSwipe(e) {
+  const s = swipe;
+  cancelSwipe();
+  if (s.dir !== 'h') return;
+  swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); // not a tap on what is under the finger
+  const dx = e.clientX - s.x;
+  const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, e.timeStamp - s.t) > 0.5;
+  if (Math.abs(dx) >= Math.min(SWIPE_MIN, $('body').clientWidth / 4) || fast) stepBy(dx < 0 ? 1 : -1);
+}
 
 // ---------- context menus ----------
 // Right-click (or the context-menu key) on an event offers what its sheet allows; on a blank slot,
@@ -430,7 +573,10 @@ $('body').addEventListener('contextmenu', (e) => {
   endDrag(); swallowUntilUp = false;
   // The context-menu key gives no pointer position: open under the focused element instead.
   const key = e.clientX === 0 && e.clientY === 0;
-  showMenu(items, key ? { anchor: e.target.closest('button') || e.target } : { x: e.clientX, y: e.clientY });
+  // Focus the event first, so closing the menu (Escape, or a pick) returns focus to it.
+  const btn = e.target.closest('button');
+  btn?.focus({ preventScroll: true });
+  showMenu(items, key ? { anchor: btn || e.target } : { x: e.clientX, y: e.clientY });
 });
 
 $('add').addEventListener('click', () => {
@@ -455,13 +601,16 @@ $('file-menu').addEventListener('click', (e) => fileMenu(e.currentTarget));
 
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (typing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+  // An open sheet, dialog, menu or popover owns the keyboard (its arrows move through its items).
+  if (typing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open], .menu, .popover')) return;
   const k = { d: 'day', w: 'week', m: 'month', l: 'list' }[e.key];
   if (k) { e.preventDefault(); go(state.day, k); }
   if (e.key === 't') go(today());
-  if (e.key === 'ArrowLeft') stepBy(-1);
-  if (e.key === 'ArrowRight') stepBy(1);
+  // Left/Right and Page Up/Down move by the view's unit: a day, a (narrow) week or a month.
+  const dir = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }[e.key];
+  if (dir) { e.preventDefault(); stepBy(dir); }
   if (e.key === 'n') { e.preventDefault(); $('add').click(); }
+  if (e.key === '/') { e.preventDefault(); searchSheet(); }
 });
 // The narrow week reads another range, so a resize across the phone width reads again (same view).
 phoneQ.addEventListener('change', () => { endDrag(); show(); });
@@ -492,7 +641,7 @@ function dialog(heading, content, sheet = false, back = document.activeElement) 
 function choose(title, body, options, back) {
   return new Promise((resolve) => {
     let done = false;
-    const d = dialog(title, html`${body ? html`<p>${body}</p>` : ''}<div class="dlg-actions stack">${options.map(([v, label, kind]) => html`<button type="button" class="${kind || ''}" data-v="${v}">${label}</button>`)}<button type="button" data-v="">Cancel</button></div>`, false, back ?? document.activeElement);
+    const d = dialog(title, html`${body ? html`<p>${body}</p>` : ''}<div class="dlg-actions stack">${options.map(([v, label, kind]) => html`<button type="button" class="${kind || ''}" data-v="${v}" ${/primary/.test(kind || '') ? raw('autofocus') : ''}>${label}</button>`)}<button type="button" data-v="">Cancel</button></div>`, false, back ?? document.activeElement);
     const finish = (v) => { if (!done) { done = true; resolve(v); } d.close(); };
     d.box.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) finish(b.dataset.v || null); });
     d.el.addEventListener('close', () => finish(null));
@@ -644,6 +793,46 @@ async function shareDialog(c) {
     const r = await act('calendar.share', { calendar: c.id, person: s.dataset.share, mode: s.value });
     if (r) { toast(s.value === 'none' ? 'Stopped sharing' : 'Shared'); c = calOf(c.id) || c; }
   });
+}
+
+// ---------- search ----------
+// calendar.search finds events (a repeating one once) by words in the title, location or notes.
+// Picking one goes to its day and opens it there.
+let searchQ = '';
+function searchSheet() {
+  if (document.querySelector('dialog[open]')) return;
+  const d = dialog('Search', html`<div class="search">
+    <input type="search" name="q" placeholder="Title, place or notes" aria-label="Search events" autocomplete="off" enterkeyhint="search" value="${searchQ}">
+    <div class="search-res" aria-live="polite"></div></div>`, true);
+  d.el.classList.add('search-sheet');
+  const q = d.box.querySelector('input'), res = d.box.querySelector('.search-res');
+  let t = 0, seq = 0;
+  const run = async () => {
+    const text = q.value.trim(), n = ++seq;
+    searchQ = q.value;
+    if (!text) { render(res, html``); return; }
+    let r;
+    try { r = await call('calendar.search', { query: text, zone: ZONE }); } catch (e) { fail(e); return; }
+    if (n !== seq) return; // a later query already answered
+    const evs = r.events || [];
+    render(res, evs.length ? html`<div class="list ag">${evs.map((o) => html`${evChip(o, 'row')}<span class="bar-c"></span><span class="r-main"><span class="r-title">${o.title}</span><span class="r-sub">${fmtDayShort(occTimes(o).start)}${o.recurring ? html` · ${repeatLabel(o.repeat)}` : ''}${o.location ? html` · ${o.location}` : ''}</span></span><span class="r-time">${timeLabel(o)}</span></button>`)}</div>`
+      : html`<p class="muted ag-none">No events match “${text}”</p>`);
+    res.found = evs;
+  };
+  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 120); });
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(t); run(); } });
+  res.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-occ]');
+    const o = b && (res.found || []).find((x) => x.id === b.dataset.occ);
+    if (!o) return;
+    d.close();
+    const day = startOfDay(occTimes(o).start);
+    go(day, state.view === 'list' ? 'day' : state.view);
+    await refresh();
+    const hit = state.occ.find((x) => x.event === o.event && onDay(x, day)) || state.occ.find((x) => x.event === o.event);
+    if (hit) eventSheet(hit, false, $('body').querySelector(`[data-occ="${CSS.escape(hit.id)}"]`) || $('search'));
+  });
+  setTimeout(() => { q.focus(); q.select(); if (q.value.trim()) run(); }, 60);
 }
 
 // ---------- the event sheet ----------

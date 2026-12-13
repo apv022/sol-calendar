@@ -183,3 +183,32 @@ test('context menus offer only what the event allows', () => {
   assert.deepEqual(occActions({ mode: 'read' }), ['open'], 'read-only calendars open, never edit or delete');
   assert.deepEqual(occActions({ mode: 'invite' }), ['open', 'accepted', 'tentative', 'declined']);
 });
+
+test('a short event drawn taller does not squeeze the next one into half a column', () => {
+  const day = D('2026-11-20');
+  const l = layoutDay([timed('standup', '2026-11-20T09:30', '2026-11-20T09:45'), timed('plan', '2026-11-20T10:00', '2026-11-20T16:00')], day, minLength(44));
+  const by = Object.fromEntries(l.map((x) => [x.o.id, x]));
+  assert.equal(by.plan.width, 1, 'the six-hour event keeps the whole column');
+  assert.equal(by.standup.width, 1);
+  assert.equal(by.standup.top + by.standup.height, 600, 'the short one stops where the next starts');
+  assert.ok(by.standup.height >= 15, 'and stays at least as tall as it really is');
+});
+
+test('narrow columns stack later events over earlier ones instead of slicing them thin', () => {
+  const day = D('2026-11-20');
+  const occs = [
+    timed('interview', '2026-11-20T09:00', '2026-11-20T10:00'),
+    timed('budget', '2026-11-20T09:30', '2026-11-20T10:30'),
+    timed('parcel', '2026-11-20T09:45', '2026-11-20T09:50'),
+  ];
+  const cols = Object.fromEntries(layoutDay(occs, day, 33).map((x) => [x.o.id, x]));
+  assert.equal(cols.interview.width, 1 / 3, 'side by side by default (desktop day view)');
+  const st = Object.fromEntries(layoutDay(occs, day, 33, 28).map((x) => [x.o.id, x]));
+  assert.equal(st.interview.width, 1, 'the first event keeps the full width');
+  assert.equal(st.budget.left, 0);
+  assert.equal(st.budget.indent, 1, 'a later start is indented over it');
+  assert.ok(st.budget.width >= 0.5 && st.parcel.width >= 0.5, `no slice under half a column: ${st.budget.width} ${st.parcel.width}`);
+  assert.equal(st.parcel.left, 0.5, 'starting within a title strip of the last one: beside it');
+  const same = layoutDay([timed('a', '2026-11-20T09:00', '2026-11-20T10:00'), timed('b', '2026-11-20T09:00', '2026-11-20T10:00')], day, 33, 28);
+  assert.deepEqual(same.map((x) => x.width), [0.5, 0.5], 'equal starts still share the row');
+});
