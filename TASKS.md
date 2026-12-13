@@ -15,3 +15,7 @@ the browser via touch-action: pan-y), month overflow opening the day, no horizon
 Still to check on an Android phone: swiping between weeks and months feels right and never fights
 vertical scrolling in the day grid, month agenda and list; long-press on an event opens its menu;
 tap targets; the date picker opened from the title.
+
+## Run Sol's kit checks here
+
+Sol's ui/kit tests (theme tokens only, no inline styles) run on this app only when Sol bundles it, so a raw colour reached Sol before this repo noticed (2a08e0d). Mirror those checks in this repo's test suite.

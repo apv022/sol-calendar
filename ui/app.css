@@ -172,7 +172,7 @@
 /* Drag to create: the previewed range, on the same scale as the events. */
 .drag-preview { position: absolute; z-index: 3; top: calc(var(--t) * var(--hh) / 60); height: calc(var(--len) * var(--hh) / 60 - 2px); left: 1px; right: 2px; padding: 2px 5px; border-radius: 5px; background: var(--tint-subtle); box-shadow: inset 0 0 0 1.5px var(--tint); color: var(--label); font-size: var(--fs-caption); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 @supports (color: color-mix(in srgb, red, blue)) { .drag-preview { background: color-mix(in srgb, var(--tint) 18%, var(--surface)); } }
-.drag-preview.ghost { z-index: 4; background: var(--surface-2); box-shadow: inset 3px 0 0 var(--cc), 0 2px 8px rgb(0 0 0 / .18); }
+.drag-preview.ghost { z-index: 4; background: var(--surface-2); box-shadow: inset 3px 0 0 var(--cc), var(--shadow-float); }
 @supports (color: color-mix(in srgb, red, blue)) { .drag-preview.ghost { background: color-mix(in srgb, var(--cc) 28%, var(--surface)); } }
 .cal[data-dragging] .g-cols { user-select: none; -webkit-user-select: none; cursor: ns-resize; }
 .cal[data-dragging] .g-col, .cal[data-dragging] .ev { cursor: ns-resize; }
