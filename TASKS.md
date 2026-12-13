@@ -7,15 +7,12 @@ and anything Sol (Codex) must pin or provide.
 
 ## Verify the interaction pass on a phone
 
-Done and tested in a desktop browser only (test/ui.test.js drives the real UI with synthetic
-pointer, touch and key events at 360x800, 768x1024 and 1280x800): phone three-day week, previous/
-next/Today and the view picker always on screen, horizontal swipe to step (vertical scroll left to
-the browser via touch-action: pan-y), month overflow opening the day, no horizontal overflow at
-360x800, drag to create, drag to move and resize (mouse and pen only), right-click menus, search.
-Still to check on an Android phone: swiping between weeks and months feels right and never fights
-vertical scrolling in the day grid, month agenda and list; long-press on an event opens its menu;
-tap targets; the date picker opened from the title.
+Check Android WebView on a physical phone. Verify horizontal swipes in the timed grid and
+month agenda, vertical scrolling, pinch zoom, long press, date picker, and switching between
+portrait and landscape. Check the four-arrow control, drag to create and move, Resize, Done,
+and cancellation on an interrupted touch. Verify time changes with recurring events.
 
-## Run Sol's kit checks here
-
-Sol's ui/kit tests (theme tokens only, no inline styles) run on this app only when Sol bundles it, so a raw colour reached Sol before this repo noticed (2a08e0d). Mirror those checks in this repo's test suite.
+Desktop Firefox covers command parity and writes after confirmation. Brave touch emulation
+at 320, 360 and 768 CSS pixels reached the move, resize and create confirmations.
+The same commands opened by long press at 360 and right-click at 1440. Physical touch
+and the Android system keyboard remain unverified.

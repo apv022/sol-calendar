@@ -107,6 +107,10 @@ function draw() {
   $('title').textContent = !phoneQ.matches ? viewTitle(state.view, state.day, WEEK_START)
     : state.view === 'day' ? fmtDayShort(state.day) : new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(state.day);
   for (const b of $('seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
+  for (const b of document.querySelectorAll('.views [data-step]')) {
+    const dir = b.dataset.step === '1' ? 'Next' : 'Previous';
+    b.setAttribute('aria-label', state.view === 'week' ? dir + ' week' : dir);
+  }
   $('today').setAttribute('aria-current', String(sameDay(state.day, today())));
   drawSide();
   if (state.view === 'month') drawMonth();
@@ -224,7 +228,7 @@ function drawGrid() {
   const minLen = minLength(hh);
   const stack = stacking(n) ? minLength(hh, 20) : 0;
   render($('body'), html`<div class="grid" data-var-days="${n}" data-var-lanes="${Math.max(ad.lanes, 1)}">
-    <div class="g-head"><span class="g-gut"></span>${days.map((d) => html`<button type="button" class="g-day" data-goday="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}><span class="wd">${fmtWeekday(d, phone && n > 3 ? 'narrow' : 'short')}</span><span class="dn">${d.getDate()}</span></button>`)}</div>
+    <div class="g-head"><button type="button" id="drag-mode" class="plain" aria-label="Drag events" title="Drag to create, move or resize" aria-pressed="${!!$app.dataset.edit}"><svg class="ico" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg></button>${days.map((d) => html`<button type="button" class="g-day" data-goday="${ymd(d)}" ${sameDay(d, t) ? raw('data-today') : ''}><span class="wd">${fmtWeekday(d, phone && n > 3 ? 'narrow' : 'short')}</span><span class="dn">${d.getDate()}</span></button>`)}</div>
     <div class="g-allday"><span class="g-gut">all-day</span><div class="g-adg">${days.map((d, i) => html`<span class="g-adc" data-var-c="${i + 1}" data-slot-day="${ymd(d)}"></span>`)}
       ${ad.items.map((x) => html`${evChip(x.o, 'ad', { c0: x.c0, c1: x.c1, lane: x.lane })}<span class="n">${x.o.title}</span></button>`)}</div></div>
     <div class="g-scroll" id="gscroll"><div class="g-body">
@@ -302,7 +306,7 @@ addEventListener('resize', () => {
 // ---------- navigation ----------
 
 function go(day, view = state.view) {
-  endDrag();
+  setEdit(null);
   state.day = startOfDay(day);
   if (view !== state.view) { state.view = view; store.set('cal-view', view); }
   history.replaceState(null, '', `#/${state.view}/${ymd(state.day)}`);
@@ -311,6 +315,7 @@ function go(day, view = state.view) {
 
 /** Deep links: #/<view>[/<YYYY-MM-DD>[/open/<occurrence id>]]. */
 function fromHash() {
+  setEdit(null);
   const [, view, day, verb, id] = location.hash.split('/');
   if (VIEWS.includes(view)) state.view = view;
   const d = parseYMD(day);
@@ -319,9 +324,10 @@ function fromHash() {
 }
 
 const stepBy = (dir) => go(step(state.view, state.day, dir, compact()));
+const jumpWeek = (dir) => go(addDays(state.day, 7 * dir));
 $('prev').addEventListener('click', () => stepBy(-1));
 $('next').addEventListener('click', () => stepBy(1));
-$('seg').closest('.views').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) stepBy(Number(b.dataset.step)); });
+$('seg').closest('.views').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) (state.view === 'week' ? jumpWeek : stepBy)(Number(b.dataset.step)); });
 $('today').addEventListener('click', () => go(today()));
 $('seg').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) go(state.day, b.dataset.view); });
 $('goto').addEventListener('change', (e) => { const d = parseYMD(e.target.value); if (d) go(d); });
@@ -373,15 +379,15 @@ function slotAt(col, y) {
   return atMinute(parseYMD(col.dataset.col), dragSpan(m, m).start);
 }
 
-// ---------- gestures in the day and week grids (mouse and pen) ----------
+// ---------- gestures in the day and week grids ----------
 // Pressing on empty grid space and dragging previews a range snapped to the grid's slots; letting
 // go opens the usual New Event sheet prefilled, and only its Add calls calendar.add. Pressing on
 // an event you may edit and dragging moves it to another time or another day in view; its bottom
 // edge changes its end. Letting go asks first (a repeating event asks which occurrences, with the
 // sheet's this/following/all) and only Save calls calendar.move or calendar.update. A press that
 // barely moves stays a click. Escape, pointercancel, lost capture, blur and navigation cancel.
-// Touch never drags (it scrolls, and a horizontal swipe changes the range); tapping a slot, the
-// New Event button and the event sheet do the same things by touch and keyboard.
+// A phone opts into dragging before the first touch. The hour gutter stays scrollable.
+// Resize uses the whole event so even a short event has a usable handle.
 let drag = null, drawLate = false, swallowClick = false, swallowUntilUp = false;
 /** Minutes moving and resizing an event snap to. */
 const MOVE_SNAP = 15;
@@ -410,6 +416,24 @@ function endDrag() {
   try { if (d.cap.hasPointerCapture(d.id)) d.cap.releasePointerCapture(d.id); } catch { /* gone */ }
   if (drawLate) { drawLate = false; draw(); }
 }
+function setEdit(mode) {
+  endDrag();
+  cancelSwipe();
+  if (mode) $app.dataset.edit = mode;
+  else delete $app.dataset.edit;
+  $('drag-tools').hidden = !mode;
+  $('drag-mode')?.setAttribute('aria-pressed', String(!!mode));
+  $('drag-move').setAttribute('aria-pressed', String(mode === 'move'));
+  $('drag-resize').setAttribute('aria-pressed', String(mode === 'resize'));
+}
+$('body').addEventListener('click', (e) => {
+  if (!e.target.closest('#drag-mode')) return;
+  if ($app.dataset.edit) setEdit(null);
+  else { setEdit('move'); $('drag-move').focus(); }
+});
+$('drag-move').addEventListener('click', () => setEdit('move'));
+$('drag-resize').addEventListener('click', () => setEdit('resize'));
+$('drag-done').addEventListener('click', () => { setEdit(null); $('drag-mode').focus(); });
 function onDragKey(e) {
   if (e.key !== 'Escape') return;
   e.preventDefault(); e.stopPropagation();
@@ -453,7 +477,9 @@ function dragTo(x, y) {
 $('body').addEventListener('pointerdown', (e) => {
   endDrag();
   swallowUntilUp = false;
-  if (e.pointerType === 'touch') { startSwipe(e); return; }
+  held = false;
+  const edit = $app.dataset.edit;
+  if (e.pointerType === 'touch' && (!edit || !e.target.closest('.g-col'))) { startSwipe(e); return; }
   if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   const chip = e.target.closest('.ev.tm[data-occ]');
   const col = e.target.closest('.g-col');
@@ -462,12 +488,12 @@ $('body').addEventListener('pointerdown', (e) => {
   const base = { id: e.pointerId, col, day: parseYMD(col.dataset.col), x: e.clientX, y: e.clientY, a: minuteAtY(e.clientY - r.top, r.height), moving: false, preview: null, back: document.activeElement };
   if (chip) {
     const o = occOf(chip.dataset.occ);
-    const kind = e.target.closest('.rs') ? 'resize' : 'move';
+    const kind = edit || (e.target.closest('.rs') ? 'resize' : 'move');
     if (!(kind === 'resize' ? canResize(o, base.day) : canMove(o, base.day))) return; // read-only: a click opens it
     drag = { ...base, kind, o, chip, cap: chip, back: chip };
     return;
   }
-  if (e.target !== col || !writable().length) return; // empty space only
+  if (edit === 'resize' || e.target !== col || !writable().length) return; // empty space only
   drag = { ...base, kind: 'create', cap: col };
 });
 $('body').addEventListener('pointermove', (e) => {
@@ -508,8 +534,8 @@ $('body').addEventListener('pointercancel', (e) => {
   if (swipe && e.pointerId === swipe.id) cancelSwipe();
   if (drag && e.pointerId === drag.id) { endDrag(); swallowUntilUp = false; }
 });
-$('body').addEventListener('lostpointercapture', (e) => { if (drag?.moving && e.pointerId === drag.id) endDrag(); });
-$('body').addEventListener('click', (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+$('body').addEventListener('lostpointercapture', (e) => { if (drag?.moving && e.pointerId === drag.id && e.target === drag.cap) endDrag(); });
+$('body').addEventListener('click', (e) => { if (swallowClick || (held && e.detail !== 0)) { held = false; swallowClick = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 addEventListener('blur', () => { endDrag(); cancelSwipe(); });
 
 /** Asks before a dropped move or resize is written; only Save (or a span) calls the action. */
@@ -535,18 +561,24 @@ async function saveDrag(d, ghost) {
 // A horizontal swipe anywhere in the view moves by the view's unit (day, narrow week, week,
 // month); the content follows the finger. The body only claims horizontal pans (touch-action:
 // pan-y in app.css), so vertical scrolling stays the browser's and cancels the swipe.
-let swipe = null;
+let swipe = null, held = false;
 /** Pixels a swipe must travel to count, or less when fast. */
 const SWIPE_MIN = 60;
 function startSwipe(e) {
   cancelSwipe();
   if (!e.isPrimary || e.target.closest('input, textarea, select, [contenteditable]')) return;
   swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, dir: '' };
+  // Some WebViews never send contextmenu for buttons. Share the swipe
+  // lifetime so a scroll, second finger, redraw or navigation can't open one.
+  swipe.timer = setTimeout(() => {
+    if (e.target.isConnected && !document.querySelector('dialog[open]')) openCommands(e);
+  }, 500);
 }
 function moveSwipe(e) {
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
   if (!swipe.dir) {
     if (Math.hypot(dx, dy) < 10) return;
+    clearTimeout(swipe.timer);
     swipe.dir = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
     if (swipe.dir === 'v') { swipe = null; return; } // a scroll: never fight it
     $app.dataset.swiping = '';
@@ -555,6 +587,7 @@ function moveSwipe(e) {
   $('body').style.setProperty('--swipe-x', `${dx}px`);
 }
 function cancelSwipe() {
+  clearTimeout(swipe?.timer);
   swipe = null;
   delete $app.dataset.swiping;
   $('body').style.removeProperty('--swipe-x');
@@ -579,7 +612,13 @@ function occMenu(o, el) {
     accepted: () => respond(o, 'accepted'), tentative: () => respond(o, 'tentative'), declined: () => respond(o, 'declined'),
   };
   const items = [];
+  const col = el.closest('.g-col');
+  const day = col && parseYMD(col.dataset.col);
   for (const k of occActions(o)) {
+    if (k === 'delete' && day && canMove(o, day)) {
+      items.push({ label: 'Drag to move', onSelect: () => setEdit('move') });
+      if (canResize(o, day)) items.push({ label: 'Drag to resize', onSelect: () => setEdit('resize') });
+    }
     if (k === 'delete' || (k === 'accepted' && items.length)) items.push({ separator: true });
     if (k === 'delete' && o.mode === 'owner') items.splice(items.length - 1, 0, { label: 'Invite People…', icon: 'people', onSelect: () => invitePicker(o, el) });
     items.push({ label: label[k], icon: k === 'delete' ? 'trash' : k === 'edit' ? 'edit' : undefined, danger: k === 'delete', onSelect: run[k] });
@@ -591,17 +630,30 @@ function menuAt(e) {
   if (ev) { const o = occOf(ev.dataset.occ); return o ? occMenu(o, ev) : null; }
   if (!writable().length) return null;
   const col = e.target.closest('.g-col');
-  if (col) { const at = slotAt(col, e.clientY); return [{ label: `New Event at ${fmtTime(at)}`, icon: 'plus', onSelect: () => newEvent(at) }]; }
+  if (col) {
+    const at = slotAt(col, e.clientY);
+    return [{ label: `New Event at ${fmtTime(at)}`, icon: 'plus', onSelect: () => newEvent(at) },
+      { label: 'Drag to create', onSelect: () => setEdit('move') }];
+  }
   const adc = e.target.closest('[data-slot-day]');
   if (adc) { const d = parseYMD(adc.dataset.slotDay); return [{ label: 'New All-Day Event', icon: 'plus', onSelect: () => newEvent(d, true) }]; }
   const mc = e.target.closest('.mc');
-  if (mc && !phoneQ.matches) { const d = parseYMD(mc.dataset.day); return [{ label: `New Event on ${fmtDayShort(d)}`, icon: 'plus', onSelect: () => newEvent(atHour(d, 9)) }]; }
+  if (mc) { const d = parseYMD(mc.dataset.day); return [{ label: `New Event on ${fmtDayShort(d)}`, icon: 'plus', onSelect: () => newEvent(atHour(d, 9)) }]; }
   return null;
 }
 $('body').addEventListener('contextmenu', (e) => {
+  if ((held && e.pointerType === 'touch') || ($app.dataset.edit && e.pointerType === 'touch' && e.target.closest('.g-col'))) {
+    e.preventDefault();
+    return;
+  }
+  openCommands(e);
+});
+function openCommands(e) {
   if (e.target.closest('input, textarea, select, [contenteditable]')) return;
   const items = menuAt(e);
   if (!items) return;
+  if (swipe) held = true;
+  cancelSwipe();
   e.preventDefault();
   endDrag(); swallowUntilUp = false;
   // The context-menu key gives no pointer position: open under the focused element instead.
@@ -610,7 +662,7 @@ $('body').addEventListener('contextmenu', (e) => {
   const btn = e.target.closest('button');
   btn?.focus({ preventScroll: true });
   showMenu(items, key ? { anchor: btn || e.target } : { x: e.clientX, y: e.clientY });
-});
+}
 
 $('add').addEventListener('click', () => {
   const n = new Date();
@@ -636,17 +688,22 @@ document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
   // An open sheet, dialog, menu or popover owns the keyboard (its arrows move through its items).
   if (typing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open], .menu, .popover')) return;
+  if (e.key === 'Escape' && $app.dataset.edit) { setEdit(null); return; }
   const k = { d: 'day', w: 'week', m: 'month', l: 'list' }[e.key];
   if (k) { e.preventDefault(); go(state.day, k); }
   if (e.key === 't') go(today());
-  // Left/Right and Page Up/Down move by the view's unit: a day, a (narrow) week or a month.
+  // Arrows step by the visible range. Page keys always jump a full week in Week.
   const dir = { ArrowLeft: -1, PageUp: -1, ArrowRight: 1, PageDown: 1 }[e.key];
-  if (dir) { e.preventDefault(); stepBy(dir); }
+  if (dir) {
+    e.preventDefault();
+    if (state.view === 'week' && e.key.startsWith('Page')) jumpWeek(dir);
+    else stepBy(dir);
+  }
   if (e.key === 'n') { e.preventDefault(); $('add').click(); }
   if (e.key === '/') { e.preventDefault(); searchSheet(); }
 });
 // The narrow week reads another range, so a resize across the phone width reads again (same view).
-phoneQ.addEventListener('change', () => { endDrag(); show(); });
+phoneQ.addEventListener('change', () => { setEdit(null); show(); });
 
 // ---------- dialogs ----------
 

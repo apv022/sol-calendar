@@ -66,14 +66,33 @@
 .title-btn { display: block; min-width: 0; min-height: 0; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: var(--radius-control, 6px); }
 .title-btn:active { transform: none; }
 @media (hover: hover) { .title-btn:hover { color: var(--label-2); } }
-#today[aria-current="true"] { color: var(--label-2); }
+#today[aria-current="true"] { color: var(--label); }
 .pick { position: relative; overflow: hidden; cursor: pointer; display: inline-grid; place-items: center; }
 .pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; pointer-events: none; }
 .views { display: flex; justify-content: center; align-items: center; gap: var(--space-1); padding: 0 var(--space-3) var(--space-2); }
-.views .segmented { width: min(26rem, 100%); }
+.views .segmented { width: min(26rem, 100%); padding: 0; background: none; }
+.views .segmented > button, #drag-tools button {
+  position: relative; min-height: 44px; padding-inline: var(--space-1);
+  font-size: var(--fs-subhead); color: var(--label); background: none; box-shadow: none;
+}
+.views .segmented > button[aria-pressed="true"], #drag-tools [aria-pressed="true"] { font-weight: 650; }
+.views .segmented > button[aria-pressed="true"]::after, #drag-tools [aria-pressed="true"]::after {
+  content: ""; position: absolute; left: 24%; right: 24%; bottom: 3px; height: 2px;
+  background: var(--tint); border-radius: 1px;
+}
+#drag-mode { min-height: 0; padding: 0; color: var(--label-2); }
+#drag-mode[aria-pressed="true"] { color: var(--label); }
+.cal[data-edit] .views { display: none; }
+#drag-tools:not([hidden]) { display: flex; justify-content: center; padding-bottom: var(--space-2); }
+#drag-tools button { flex: 1; max-width: 10rem; }
+.cal[data-edit] .g-cols { touch-action: pinch-zoom; user-select: none; -webkit-user-select: none; }
+.cal[data-edit] .ev.tm { -webkit-touch-callout: none; }
 .phone-only, .narrow-only { display: none; }
 /* The view claims only horizontal pans (swipes); vertical scrolling and pinch stay the browser's. */
-.body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-y pinch-zoom; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* Chromium stops checking ancestors at the scrolling element. A policy on
+   .body alone lets the grid cancel horizontal swipes before pointerup. */
+.body, .g-scroll, .agenda, .mday { touch-action: pan-y pinch-zoom; }
 .cal[data-swiping] .body > * { transform: translateX(var(--swipe-x, 0)); opacity: .85; }
 
 /* ---------- event chips ---------- */
@@ -240,17 +259,21 @@
   .cal { grid-template-columns: minmax(0, 1fr); --hh: 44px; --gut: 2.9rem; }
   .g-h, .g-gut { font-size: 10px; padding-right: 4px; right: 4px; }
   .bar .icon-btn { width: 36px; height: 36px; min-height: 36px; }
-  .bar-right .tinted { border-radius: 50%; }
-  .bar-right { gap: var(--space-1); }
+  .bar-right .tinted { color: var(--label); background: none; }
   .bar .pick { display: none; } /* the title picks a date */
   #side { display: none; }
   .phone-only { display: inline-grid; }
-  .bar { padding: 0 var(--space-2); }
+  .bar { padding: 0 var(--space-2); gap: 0; }
+  .bar-left, .bar-right { gap: 0; }
+  .bar-right { flex: none; }
+  #today { padding-inline: var(--space-1); font-size: var(--fs-subhead); }
+  .bar .title { margin: 0; }
+  .title-btn { min-height: 44px; white-space: normal; line-height: 1.15; }
   .title { font-size: var(--fs-headline); }
   /* Prev and next move to the view row, where a phone has room for real touch targets. */
   .nav-btns #prev, .nav-btns #next { display: none; }
   .views { padding: 0 var(--space-2) var(--space-2); }
-  .views .step { flex: none; width: 40px; height: 40px; min-height: 40px; }
+  .views .step { flex: none; width: 40px; height: 44px; min-height: 44px; }
   .views .segmented { flex: 1; min-width: 0; }
   .mh { padding: 0; text-align: center; }
   .mh span { padding: 4px 0; }

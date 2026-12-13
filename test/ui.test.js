@@ -142,7 +142,22 @@ test('phone: Today, both step buttons, the view picker and New event are on scre
   const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
   assert.equal($$(win, '.g-col').length, 3, 'a phone week is three readable columns');
   $(win, '.views [data-step="1"]').click();
-  assert.equal(hashDay(win), '2026-11-28', 'next moves the narrow week');
+  assert.equal(hashDay(win), '2026-12-02', 'next jumps a week while swipes cover each three-day range');
+});
+
+test('phone: jump a full week across the year without losing three-day navigation', async () => {
+  const win = await open('#/week/2026-12-28', { w: 360, h: 800 });
+  for (const sel of ['.views [data-step="-1"]', '.views [data-step="1"]']) assert.ok($(win, sel).offsetHeight >= 44);
+  $(win, '.views [data-step="1"]').click();
+  assert.equal(hashDay(win), '2027-01-04');
+  $(win, '.views [data-step="-1"]').click();
+  assert.equal(hashDay(win), '2026-12-28');
+  key(win, 'PageDown');
+  assert.equal(hashDay(win), '2027-01-04');
+  key(win, 'ArrowLeft');
+  assert.equal(hashDay(win), '2027-01-01');
+  key(win, 'm');
+  assert.equal($(win, '.views [data-step="1"]').getAttribute('aria-label'), 'Next');
 });
 
 test('tablet: the sidebar gives the week its room', async () => {
@@ -289,6 +304,43 @@ test('month: "n more" opens that day', async () => {
 });
 
 // ---------- moving and resizing events ----------
+
+test('press and right-click offer the same event commands without a stray tap', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const chipEl = chip(win, 'budget');
+  const commands = () => $$(win, '.menu button').map((b) => b.textContent.trim());
+  chipEl.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 300 }));
+  const desktop = commands();
+  assert.ok(desktop.includes('Drag to move') && desktop.includes('Drag to resize'));
+  win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const finger = { type: 'touch', id: 5 };
+  pointer(win, chipEl, 'pointerdown', 100, 300, finger);
+  await until(() => $(win, '.menu'), 'press menu');
+  pointer(win, chipEl, 'pointerup', 100, 300, finger);
+  assert.deepEqual(commands(), desktop);
+  assert.ok(!dialogOpen(win));
+  assert.equal(writes(win).length, 0);
+});
+
+test('touch editing moves and resizes only after confirmation, then restores normal scrolling', async () => {
+  for (const resize of [false, true]) {
+    const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+    $(win, '#drag-mode').click();
+    if (resize) $(win, '#drag-resize').click();
+    const c = chip(win, 'budget');
+    const from = pt(win, '2026-11-25', 580);
+    const to = pt(win, resize ? '2026-11-25' : '2026-11-26', 640);
+    drag(win, c, from, to, { type: 'touch', id: 9 });
+    assert.ok(dialogOpen(win), 'confirmation');
+    assert.equal(writes(win).length, 0);
+    dialogButton(win, 'Save').click();
+    await until(() => writes(win).length, 'saved');
+    assert.equal(calls(win, resize ? 'calendar.update' : 'calendar.move').length, 1);
+    $(win, '#drag-done').click();
+    assert.ok(!('edit' in $(win, '#app').dataset));
+    assert.ok($(win, '#drag-tools').hidden);
+  }
+});
 
 test('drag an event to another time and day: asks, and only Save calls calendar.move', async () => {
   const win = await open('#/week/2026-11-25');
