@@ -151,6 +151,10 @@ test('tablet: the sidebar gives the week its room', async () => {
   assert.ok($(win, '#cals-btn').getBoundingClientRect().width > 0, 'calendars are a button away');
   const col = $(win, '.g-col').getBoundingClientRect().width;
   assert.ok(col >= 90, `seven columns of at least 90px (${col})`);
+  $(win, '#seg [data-view="month"]').click();
+  const line = await until(() => $(win, '.mc[data-day="2026-11-25"] .ev.line'), 'a month event');
+  assert.equal(win.getComputedStyle(line.querySelector('.t')).display, 'none', 'narrow month cells drop the time');
+  assert.ok(line.querySelector('.n').getBoundingClientRect().width >= 60, 'so the title shows');
 });
 
 test('swipe: a horizontal touch swipe steps; a vertical one is a scroll and does nothing', async () => {
