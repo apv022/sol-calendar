@@ -5,6 +5,18 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
+## Beta 9: fluid touch gestures in Calendar
+
+- [ ] In Week, pinch directly on the timed grid to zoom the time scale in or out and
+  keep the time under the pinch anchored. This is calendar zoom, not page zoom. Single
+  finger vertical scrolling and horizontal week swipes should stay responsive.
+- [ ] Make event move/resize and drag-to-create work directly on the grid without requiring
+  a move-mode button. Show a live preview, keep taps and incidental scrolls from editing
+  events, cancel cleanly if interrupted, and preserve the recurring-event confirmation.
+  Keep keyboard and accessible menu alternatives without cluttering the default toolbar.
+- [ ] Test overlapping gestures and the actual Android APK on a real phone, in portrait and
+  landscape. Test a week swipe, pinch, scroll starting on an event, move/resize, and cancel.
+
 ## Verify the interaction pass on a phone
 
 Check Android WebView on a physical phone. Verify horizontal swipes in the timed grid and
