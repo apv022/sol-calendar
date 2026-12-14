@@ -7,9 +7,11 @@ and anything Sol (Codex) must pin or provide.
 
 ## Beta 9: fluid touch gestures in Calendar
 
-- [ ] In Week, pinch directly on the timed grid to zoom the time scale in or out and
-  keep the time under the pinch anchored. This is calendar zoom, not page zoom. Single
-  finger vertical scrolling and horizontal week swipes should stay responsive.
+- [ ] On phone, Week starts with three visible days. Pinch inward horizontally on the grid
+  to show all seven days, and pinch outward to return to the closer view, with no extra
+  button. Keep the focused date in view and do not jump to a different week. Treat vertical
+  scaling of the hours as a separate gesture concern, not a substitute for the seven-day
+  view. Do not zoom the whole page. Preserve single-finger scrolling and week swipes.
 - [ ] Make event move/resize and drag-to-create work directly on the grid without requiring
   a move-mode button. Show a live preview, keep taps and incidental scrolls from editing
   events, cancel cleanly if interrupted, and preserve the recurring-event confirmation.
