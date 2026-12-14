@@ -21,6 +21,10 @@ and anything Sol (Codex) must pin or provide.
 
 ## Verify the interaction pass on a phone
 
+**Physical Android beta 8 (APV):** long-press an event, choose Move, and check the new
+time: passed. This verifies the shipped move action on one phone, not pinch-to-seven-days,
+direct drag/resize, or recurring-event gestures.
+
 Check Android WebView on a physical phone. Verify horizontal swipes in the timed grid and
 month agenda, vertical scrolling, pinch zoom, long press, date picker, and switching between
 portrait and landscape. Check the four-arrow control, drag to create and move, Resize, Done,
