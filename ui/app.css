@@ -92,7 +92,12 @@
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 /* Chromium stops checking ancestors at the scrolling element. A policy on
    .body alone lets the grid cancel horizontal swipes before pointerup. */
-.body, .g-scroll, .agenda, .mday { touch-action: pan-y pinch-zoom; }
+.body, .agenda, .mday { touch-action: pan-y pinch-zoom; }
+/* The grid takes two-finger pinches itself (three to seven days): the page never zooms there. */
+.g-scroll, .g-cols { touch-action: pan-y; }
+.ev[data-armed], .g-col[data-armed] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.ev.tm[data-armed] { box-shadow: var(--shadow-float); }
+.g-col[data-armed] { background: var(--tint-subtle); }
 .cal[data-swiping] .body > * { transform: translateX(var(--swipe-x, 0)); opacity: .85; }
 
 /* ---------- event chips ---------- */

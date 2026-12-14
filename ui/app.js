@@ -28,6 +28,7 @@ const VIEWS = ['day', 'week', 'month', 'list'];
 const state = {
   view: store.get('cal-view', phoneQ.matches ? 'list' : 'week'),
   day: startOfDay(new Date()),
+  span: store.get('cal-span', '3') === '7' ? 7 : 3,
   calendars: [], invitations: [], invitationsShown: true, occ: [], rev: -1, key: '',
 };
 if (!VIEWS.includes(state.view)) state.view = 'week';
@@ -40,7 +41,8 @@ const writable = () => state.calendars.filter((c) => c.mode !== 'read');
 const occOf = (id) => state.occ.find((o) => o.id === id) || state.invitations.find((o) => o.id === id);
 const today = () => startOfDay(new Date());
 // Phones get a narrow week (a few days from the chosen one) instead of seven unreadable columns.
-const compact = () => phoneQ.matches;
+// A pinch on the grid widens it to the whole week (span 7) and back (span 3).
+const compact = () => phoneQ.matches && state.span !== 7;
 const curRange = () => viewRange(state.view, state.day, WEEK_START, compact());
 
 // ---------- data ----------
@@ -474,30 +476,55 @@ function dragTo(x, y) {
   d.preview.textContent = `${fmtTime(atMinute(day, s))} – ${fmtTime(atMinute(day, e))}`;
 }
 
+/** The drag a press at t (a pointer event or alike) would start in edit mode (or '' for the default), or null. */
+function dragFor(t, edit) {
+  const chip = t.target.closest('.ev.tm[data-occ]');
+  const col = t.target.closest('.g-col');
+  if (!col) return null;
+  const r = col.getBoundingClientRect();
+  const base = { id: t.pointerId, col, day: parseYMD(col.dataset.col), x: t.clientX, y: t.clientY, a: minuteAtY(t.clientY - r.top, r.height), moving: false, preview: null, back: document.activeElement };
+  if (chip) {
+    const o = occOf(chip.dataset.occ);
+    const kind = edit || (t.target.closest('.rs') ? 'resize' : 'move');
+    if (!(kind === 'resize' ? canResize(o, base.day) : canMove(o, base.day))) return null; // read-only: a click opens it
+    return { ...base, kind, o, chip, cap: chip, back: chip };
+  }
+  if (edit === 'resize' || t.target !== col || !writable().length) return null; // empty space only
+  return { ...base, kind: 'create', cap: col };
+}
+
 $('body').addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && !$app.dataset.edit && e.target.closest('.grid') && state.view === 'week' && phoneQ.matches) {
+    if (e.isPrimary) touches.clear(); // the first finger of a gesture: any other entry is stale (its element was redrawn)
+    touches.set(e.pointerId, e.clientX);
+    if (touches.size === 2) { // a second finger: never an edit or a swipe, a pinch
+      endDrag(); cancelSwipe(); swallowUntilUp = false;
+      const [a, b] = [...touches.values()];
+      pinch = { base: Math.abs(a - b), want: 0 };
+      return;
+    }
+    if (touches.size > 2) return;
+  }
   endDrag();
   swallowUntilUp = false;
   held = false;
   const edit = $app.dataset.edit;
-  if (e.pointerType === 'touch' && (!edit || !e.target.closest('.g-col'))) { startSwipe(e); return; }
-  if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  const chip = e.target.closest('.ev.tm[data-occ]');
-  const col = e.target.closest('.g-col');
-  if (!col) return;
-  const r = col.getBoundingClientRect();
-  const base = { id: e.pointerId, col, day: parseYMD(col.dataset.col), x: e.clientX, y: e.clientY, a: minuteAtY(e.clientY - r.top, r.height), moving: false, preview: null, back: document.activeElement };
-  if (chip) {
-    const o = occOf(chip.dataset.occ);
-    const kind = edit || (e.target.closest('.rs') ? 'resize' : 'move');
-    if (!(kind === 'resize' ? canResize(o, base.day) : canMove(o, base.day))) return; // read-only: a click opens it
-    drag = { ...base, kind, o, chip, cap: chip, back: chip };
+  if (e.pointerType === 'touch' && (!edit || !e.target.closest('.g-col'))) {
+    startSwipe(e);
+    // A hold on something editable arms a direct drag (see armDrag).
+    if (swipe && !edit && e.isPrimary && e.button === 0 && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) swipe.cand = dragFor(e, '');
+    if (swipe?.cand) { const s = swipe; s.arm = setTimeout(() => armDrag(s), ARM_MS); }
     return;
   }
-  if (edit === 'resize' || e.target !== col || !writable().length) return; // empty space only
-  drag = { ...base, kind: 'create', cap: col };
+  if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  drag = dragFor(e, edit);
 });
 $('body').addEventListener('pointermove', (e) => {
-  if (swipe && e.pointerId === swipe.id) { moveSwipe(e); return; }
+  if (touches.has(e.pointerId)) {
+    touches.set(e.pointerId, e.clientX);
+    if (pinch) { movePinch(); e.preventDefault(); return; }
+  }
+  if (swipe && e.pointerId === swipe.id) { moveSwipe(e); if (!drag) return; }
   if (!drag || e.pointerId !== drag.id) return;
   if (!drag.col.isConnected) { endDrag(); return; }
   if (!drag.moving) {
@@ -517,6 +544,7 @@ $('body').addEventListener('pointermove', (e) => {
   dragTo(e.clientX, e.clientY);
 });
 $('body').addEventListener('pointerup', (e) => {
+  if (touches.delete(e.pointerId) && pinch) { endPinch(true); return; }
   if (swipe && e.pointerId === swipe.id) { endSwipe(e); return; }
   if (swallowUntilUp) { swallowUntilUp = false; swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); }
   if (!drag || e.pointerId !== drag.id) return;
@@ -531,12 +559,49 @@ $('body').addEventListener('pointerup', (e) => {
   else if (d.changed) saveDrag(d, ghost);
 });
 $('body').addEventListener('pointercancel', (e) => {
+  if (touches.delete(e.pointerId) && pinch) endPinch(false);
   if (swipe && e.pointerId === swipe.id) cancelSwipe();
   if (drag && e.pointerId === drag.id) { endDrag(); swallowUntilUp = false; }
 });
 $('body').addEventListener('lostpointercapture', (e) => { if (drag?.moving && e.pointerId === drag.id && e.target === drag.cap) endDrag(); });
 $('body').addEventListener('click', (e) => { if (swallowClick || (held && e.detail !== 0)) { held = false; swallowClick = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-addEventListener('blur', () => { endDrag(); cancelSwipe(); });
+// Anything that takes the page away mid-gesture drops it: nothing is written, nothing is left half drawn.
+function interrupt() { endDrag(); cancelSwipe(); touches.clear(); pinch = null; }
+addEventListener('blur', interrupt);
+document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); });
+// Once a drag or pinch owns the touch the page must not also scroll or zoom. Only then: a plain
+// one-finger touch is left to the browser's scrolling. (Pointer events cannot cancel a pan.)
+addEventListener('touchmove', (e) => { if (e.cancelable && (drag?.moving || swipe?.armed || pinch)) e.preventDefault(); }, { passive: false });
+
+// ---------- pinch (two fingers on the phone week) ----------
+// Fingers moving together (inward) show all seven days of the week of the focused day; moving
+// apart goes back to the three days from it. The change lands when a finger lifts, so the
+// fingers' own elements are not replaced mid-gesture.
+const touches = new Map(); // pointer id → x, the touches on the grid
+let pinch = null;
+function movePinch() {
+  const [a, b] = [...touches.values()];
+  if (pinch.base < 30) return;
+  const ratio = Math.abs(a - b) / pinch.base;
+  if (ratio <= 0.75) pinch.want = 7;
+  else if (ratio >= 1.33) pinch.want = 3;
+  else if (ratio > 0.9 && ratio < 1.1) pinch.want = 0;
+}
+function endPinch(apply) {
+  const want = pinch.want;
+  pinch = null;
+  touches.clear(); // the finger still down may be on an element the redraw replaces
+  swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); // a finger lifting is not a tap
+  if (apply && want && want !== state.span) setSpan(want);
+}
+function setSpan(n) {
+  const top = $('gscroll')?.scrollTop || 0;
+  state.span = n;
+  store.set('cal-span', String(n));
+  scrolledFor = state.view + ymd(gridSpan(state.view, state.day, WEEK_START, compact()).from); // keep the hour in view
+  go(state.day);
+  if ($('gscroll')) $('gscroll').scrollTop = top;
+}
 
 /** Asks before a dropped move or resize is written; only Save (or a span) calls the action. */
 async function saveDrag(d, ghost) {
@@ -574,11 +639,28 @@ function startSwipe(e) {
     if (e.target.isConnected && !document.querySelector('dialog[open]')) openCommands(e);
   }, 500);
 }
+/** How long a finger rests on an editable event or an empty slot before a drag may start, and how far it may then wander. */
+const ARM_MS = 300, ARM_SLOP = 8;
+/** The hold is long enough: the next real movement drags (the menu still opens at 500 ms if the finger stays put). */
+function armDrag(s) {
+  if (swipe !== s || s.dir || !s.cand.col.isConnected || document.querySelector('dialog[open]')) return;
+  s.armed = true;
+  s.mark = s.cand.chip || s.cand.col;
+  s.mark.setAttribute('data-armed', '');
+  try { navigator.vibrate?.(8); } catch { /* optional */ }
+}
 function moveSwipe(e) {
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  if (swipe.armed) {
+    if (Math.hypot(dx, dy) <= ARM_SLOP) return;
+    const d = swipe.cand;
+    cancelSwipe();
+    drag = d; // the drag takes over from this very move
+    return;
+  }
   if (!swipe.dir) {
     if (Math.hypot(dx, dy) < 10) return;
-    clearTimeout(swipe.timer);
+    clearTimeout(swipe.timer); clearTimeout(swipe.arm);
     swipe.dir = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
     if (swipe.dir === 'v') { swipe = null; return; } // a scroll: never fight it
     $app.dataset.swiping = '';
@@ -587,7 +669,8 @@ function moveSwipe(e) {
   $('body').style.setProperty('--swipe-x', `${dx}px`);
 }
 function cancelSwipe() {
-  clearTimeout(swipe?.timer);
+  clearTimeout(swipe?.timer); clearTimeout(swipe?.arm);
+  swipe?.mark?.removeAttribute('data-armed');
   swipe = null;
   delete $app.dataset.swiping;
   $('body').style.removeProperty('--swipe-x');
@@ -642,7 +725,7 @@ function menuAt(e) {
   return null;
 }
 $('body').addEventListener('contextmenu', (e) => {
-  if ((held && e.pointerType === 'touch') || ($app.dataset.edit && e.pointerType === 'touch' && e.target.closest('.g-col'))) {
+  if (drag?.moving || (held && e.pointerType === 'touch') || ($app.dataset.edit && e.pointerType === 'touch' && e.target.closest('.g-col'))) {
     e.preventDefault();
     return;
   }

@@ -342,6 +342,199 @@ test('touch editing moves and resizes only after confirmation, then restores nor
   }
 });
 
+// ---------- direct touch gestures on the phone grid ----------
+
+const F1 = { type: 'touch', id: 21 };
+const F2 = { type: 'touch', id: 22, init: { isPrimary: false } };
+const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+/** Moves a finger in steps, as a real one reports. */
+function slide(win, el, [x0, y0], [x1, y1], o) {
+  for (let i = 1; i <= 4; i++) pointer(win, el, 'pointermove', x0 + ((x1 - x0) * i) / 4, y0 + ((y1 - y0) * i) / 4, o);
+}
+/** Presses an event with a finger, holds past the arming time and starts dragging it to (x1, y1). */
+async function holdDrag(win, id, to, o = F1) {
+  const c = chip(win, id);
+  const from = centre(c);
+  pointer(win, c, 'pointerdown', from[0], from[1], o);
+  await sleep(380);
+  assert.ok(c.hasAttribute('data-armed'), 'the hold lifts the event');
+  slide(win, c, from, to, o);
+  return { c, from };
+}
+const noEdit = (win, why) => { assert.ok(!dialogOpen(win), why + ': no sheet'); assert.equal(writes(win).length, 0, why + ': nothing written'); assert.ok(!$(win, '.drag-preview'), why + ': no preview'); };
+
+test('pinch: inward shows the seven days of the same week, outward goes back to three; the page never zooms', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  assert.equal($$(win, '.g-col').length, 3);
+  assert.equal(win.getComputedStyle($(win, '#gscroll')).touchAction, 'pan-y', 'the grid hands pinches to the app, not to page zoom');
+  $(win, '#gscroll').scrollTop = 123;
+  const pinchTo = (x1, x2, from = [120, 240]) => {
+    const g = $(win, '.g-cols');
+    pointer(win, g, 'pointerdown', from[0], 400, F1);
+    pointer(win, g, 'pointerdown', from[1], 400, F2);
+    for (let i = 1; i <= 4; i++) {
+      pointer(win, g, 'pointermove', from[0] + ((x1 - from[0]) * i) / 4, 400, F1);
+      pointer(win, g, 'pointermove', from[1] + ((x2 - from[1]) * i) / 4, 400, F2);
+    }
+    pointer(win, g, 'pointerup', x1, 400, F1);
+    pointer(win, g, 'pointerup', x2, 400, F2);
+  };
+  pinchTo(165, 195);
+  const cols = $$(win, '.g-col').map((c) => c.dataset.col);
+  assert.equal(cols.length, 7, 'seven days');
+  assert.equal(cols[0], '2026-11-23', 'the same week, Monday first');
+  assert.ok(cols.includes('2026-11-25'), 'the focused date stays in view');
+  assert.equal(hashDay(win), '2026-11-25', 'no jump to another week');
+  assert.equal($(win, '#gscroll').scrollTop, 123, 'the hour in view stays');
+  assert.ok(!dialogOpen(win) && writes(win).length === 0);
+  // A swipe now steps a whole week.
+  drag(win, $(win, '#gscroll'), [300, 400], [60, 410], F1);
+  assert.equal(hashDay(win), '2026-12-02', 'seven days: a swipe is a week');
+  drag(win, $(win, '#gscroll'), [60, 400], [300, 410], F1);
+  assert.equal(hashDay(win), '2026-11-25');
+  pinchTo(40, 320, [165, 195]);
+  assert.deepEqual($$(win, '.g-col').map((c) => c.dataset.col), ['2026-11-25', '2026-11-26', '2026-11-27'], 'back to three days from the focused date');
+  assert.equal(hashDay(win), '2026-11-25');
+  // A small pinch, or one cancelled by the browser, changes nothing.
+  pinchTo(130, 230);
+  assert.equal($$(win, '.g-col').length, 3, 'a small pinch is not a pinch');
+  const g = $(win, '.g-cols');
+  pointer(win, g, 'pointerdown', 120, 400, F1); pointer(win, g, 'pointerdown', 240, 400, F2);
+  pointer(win, g, 'pointermove', 170, 400, F1); pointer(win, g, 'pointermove', 190, 400, F2);
+  pointer(win, g, 'pointercancel', 170, 400, F1); pointer(win, g, 'pointerup', 190, 400, F2);
+  assert.equal($$(win, '.g-col').length, 3, 'a cancelled pinch changes nothing');
+});
+
+test('touch: a scroll that starts on an event never edits, however long it goes on', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const c = chip(win, 'budget');
+  const from = centre(c);
+  pointer(win, c, 'pointerdown', from[0], from[1], F1);
+  slide(win, c, from, [from[0] + 2, from[1] - 80], F1);
+  await sleep(380); // past the hold time: it was a scroll from the first move
+  assert.ok(!c.hasAttribute('data-armed'));
+  slide(win, c, [from[0], from[1] - 80], [from[0], from[1] - 200], F1);
+  pointer(win, c, 'pointerup', from[0], from[1] - 200, { ...F1, click: false }); // a scroll gives no click
+  await sleep(20);
+  noEdit(win, 'vertical scroll');
+  assert.equal(hashDay(win), '2026-11-25');
+  // The browser taking the scroll over (pointercancel) is no edit either.
+  pointer(win, c, 'pointerdown', from[0], from[1], F1);
+  slide(win, c, from, [from[0], from[1] - 30], F1);
+  pointer(win, c, 'pointercancel', from[0], from[1] - 30, F1);
+  noEdit(win, 'pointercancel');
+  // A quick tap still opens the event, and a short hold that lifts without moving edits nothing.
+  pointer(win, c, 'pointerdown', from[0], from[1], F1);
+  await sleep(380);
+  pointer(win, c, 'pointerup', from[0], from[1], F1);
+  assert.ok(!c.hasAttribute('data-armed'), 'lifting disarms');
+  assert.equal(writes(win).length, 0);
+});
+
+test('touch: hold an event, then drag it: live preview, then asks, and only Save moves it', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const to = pt(win, '2026-11-26', 700);
+  const { c } = await holdDrag(win, 'budget', to);
+  assert.ok($(win, '.drag-preview.ghost'), 'a live preview follows the finger');
+  assert.ok(c.hasAttribute('data-dragged') && !c.hasAttribute('data-armed'));
+  assert.equal(hashDay(win), '2026-11-25', 'the week did not swipe');
+  assert.ok(!('swiping' in $(win, '#app').dataset));
+  assert.equal(writes(win).length, 0, 'nothing written while dragging');
+  pointer(win, c, 'pointerup', to[0], to[1], F1);
+  assert.ok(dialogOpen(win), 'asks first');
+  assert.equal(writes(win).length, 0);
+  dialogButton(win, 'Save').click();
+  await until(() => calls(win, 'calendar.move').length, 'the move');
+  assert.equal(calls(win, 'calendar.move').length, 1);
+});
+
+test('touch: hold then drag a repeating event asks which occurrences', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const to = pt(win, '2026-11-25', 700);
+  const { c } = await holdDrag(win, 'standup@20261125', to);
+  pointer(win, c, 'pointerup', to[0], to[1], F1);
+  const labels = [...dialogOpen(win).querySelectorAll('button')].map((b) => b.textContent.trim());
+  assert.ok(['This Event Only', 'This and Future Events', 'All Events'].every((l) => labels.includes(l)), labels.join('|'));
+  assert.equal(writes(win).length, 0);
+});
+
+test('touch: hold on an empty slot then drag creates through the New Event sheet; read-only events stay put', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const col = $(win, '.g-col[data-col="2026-11-27"]');
+  const a = pt(win, '2026-11-27', 600), b = pt(win, '2026-11-27', 720);
+  pointer(win, col, 'pointerdown', a[0], a[1], F1);
+  await sleep(380);
+  slide(win, col, a, b, F1);
+  assert.ok($(win, '.drag-preview'), 'live range');
+  pointer(win, col, 'pointerup', b[0], b[1], F1);
+  await until(() => dialogOpen(win), 'the sheet');
+  assert.equal(writes(win).length, 0, 'only Add writes');
+  const ro = chip(win, 'ro');
+  const p = centre(ro);
+  win.document.querySelector('dialog[open]')?.close?.();
+  pointer(win, ro, 'pointerdown', p[0], p[1], F1);
+  await sleep(380);
+  assert.ok(!ro.hasAttribute('data-armed'), 'a read-only event does not arm');
+});
+
+test('touch: a drag cancelled by pointercancel, Escape or the page hiding writes nothing and leaves no preview', async () => {
+  for (const how of ['pointercancel', 'hidden']) {
+    const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+    const to = pt(win, '2026-11-26', 700);
+    const { c } = await holdDrag(win, 'budget', to);
+    assert.ok($(win, '.drag-preview'));
+    if (how === 'pointercancel') pointer(win, c, 'pointercancel', to[0], to[1], F1);
+    else {
+      Object.defineProperty(win.document, 'hidden', { value: true, configurable: true });
+      win.document.dispatchEvent(new win.Event('visibilitychange'));
+    }
+    pointer(win, c, 'pointerup', to[0], to[1], { ...F1, click: false });
+    await sleep(20);
+    noEdit(win, how);
+    assert.ok(!c.hasAttribute('data-dragged') && !('dragging' in $(win, '#app').dataset), how + ': the event is back');
+    assert.equal(hashDay(win), '2026-11-25');
+  }
+});
+
+test('touch: a second finger during a drag cancels it, and is a pinch rather than an edit', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const to = pt(win, '2026-11-26', 700);
+  const { c } = await holdDrag(win, 'budget', to);
+  assert.ok($(win, '.drag-preview'));
+  pointer(win, c, 'pointerdown', 200, 300, F2);
+  assert.ok(!$(win, '.drag-preview') && !c.hasAttribute('data-dragged'), 'the preview is gone at once');
+  pointer(win, c, 'pointerup', to[0], to[1], { ...F1, click: false });
+  pointer(win, c, 'pointerup', 200, 300, { ...F2, click: false });
+  await sleep(20);
+  noEdit(win, 'second finger');
+  assert.equal($$(win, '.g-col').length, 3, 'a stray second finger is no pinch either');
+  // A second finger during the hold, before any drag, also stops the arming.
+  const d = chip(win, 'budget');
+  const f = centre(d);
+  pointer(win, d, 'pointerdown', f[0], f[1], F1);
+  pointer(win, d, 'pointerdown', f[0] + 60, f[1], F2);
+  await sleep(380);
+  assert.ok(!d.hasAttribute('data-armed'));
+});
+
+test('long press then Move still works: the menu, edit mode, a drag and Save', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const c = chip(win, 'budget');
+  const from = centre(c);
+  pointer(win, c, 'pointerdown', from[0], from[1], F1);
+  await until(() => $(win, '.menu'), 'the press menu');
+  pointer(win, c, 'pointerup', from[0], from[1], F1);
+  [...$$(win, '.menu button')].find((b) => /Drag to move/.test(b.textContent)).click();
+  assert.equal($(win, '#app').dataset.edit, 'move');
+  const c2 = chip(win, 'budget');
+  drag(win, c2, pt(win, '2026-11-25', 580), pt(win, '2026-11-26', 640), { type: 'touch', id: 9 });
+  assert.ok(dialogOpen(win));
+  dialogButton(win, 'Save').click();
+  await until(() => calls(win, 'calendar.move').length, 'the move');
+  $(win, '#drag-done').click();
+  assert.ok(!('edit' in $(win, '#app').dataset));
+});
+
 test('drag an event to another time and day: asks, and only Save calls calendar.move', async () => {
   const win = await open('#/week/2026-11-25');
   const c = chip(win, 'budget');

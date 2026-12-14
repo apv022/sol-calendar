@@ -7,17 +7,27 @@ and anything Sol (Codex) must pin or provide.
 
 ## Beta 9: fluid touch gestures in Calendar
 
-- [ ] On phone, Week starts with three visible days. Pinch inward horizontally on the grid
-  to show all seven days, and pinch outward to return to the closer view, with no extra
-  button. Keep the focused date in view and do not jump to a different week. Treat vertical
-  scaling of the hours as a separate gesture concern, not a substitute for the seven-day
-  view. Do not zoom the whole page. Preserve single-finger scrolling and week swipes.
-- [ ] Make event move/resize and drag-to-create work directly on the grid without requiring
-  a move-mode button. Show a live preview, keep taps and incidental scrolls from editing
-  events, cancel cleanly if interrupted, and preserve the recurring-event confirmation.
-  Keep keyboard and accessible menu alternatives without cluttering the default toolbar.
-- [ ] Test overlapping gestures and the actual Android APK on a real phone, in portrait and
-  landscape. Test a week swipe, pinch, scroll starting on an event, move/resize, and cancel.
+Done in code, browser-tested in headless Firefox with synthetic touch/pointer sequences (54
+browser tests, `make check` green), NOT yet on a phone:
+
+- Phone Week: two-finger horizontal pinch inward shows the 7 days of the focused day's week,
+  outward returns to 3 days from the focused date. It applies when a finger lifts (the grid is
+  redrawn then), keeps the hour scroll, never changes the focused day, persists in `cal-span`.
+  The grid has `touch-action: pan-y` (no page zoom there); other views keep `pan-y pinch-zoom`.
+- Direct drag on the grid: a touch resting 300 ms on an editable event (or empty slot) lifts it
+  (`data-armed`); the next movement beyond 8 px drags with the live preview, then the usual
+  confirmation (recurring asks this/following/all). Movement before the hold is a scroll or
+  week swipe and never edits. Second finger, pointercancel, blur, page hidden and Escape
+  cancel. The 500 ms press menu (Drag to move/resize) and edit-mode path are unchanged.
+
+Open:
+
+- [ ] Real phone, portrait and landscape: pinch 3 to 7 and back, hold-drag (Android may fire
+  `contextmenu` or take the pan despite `touchmove` preventDefault; if so tune ARM_MS or
+  lean on the menu path), swipe, scroll from an event, cancel, recurring confirmation. Then
+  decide whether the pinch should apply live instead of on release.
+- [ ] Resize by touch: only a hold on the `.rs` bottom edge arms a resize; the edge is small,
+  so resize mostly still goes through the menu.
 
 ## Verify the interaction pass on a phone
 
