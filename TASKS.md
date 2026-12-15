@@ -44,3 +44,5 @@ Desktop Firefox covers command parity and writes after confirmation. Brave touch
 at 320, 360 and 768 CSS pixels reached the move, resize and create confirmations.
 The same commands opened by long press at 360 and right-click at 1440. Physical touch
 and the Android system keyboard remain unverified.
+
+Sol v0.3.0 db3a095 includes 9e93144. Local browser suite passed. Bundled updates dispatch from main to Sol. Workflow lint passed. Hosted dispatch awaits SOL_DISPATCH_TOKEN. No separate app tag.
