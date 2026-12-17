@@ -188,7 +188,10 @@
 /* Moving and resizing: the bottom edge is the resize handle; the chip being dragged dims. */
 .ev.tm .rs { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
 .ev.tm[data-dragged] { opacity: .4; }
-@media (pointer: coarse) { .ev.tm .rs { display: none; } }
+@media (pointer: coarse), (max-width: 600px) {
+  .ev.tm .rs { left: auto; width: min(44px, 100%); height: clamp(7px, 40%, 22px); }
+  .ev.tm .rs::after { content: ""; position: absolute; bottom: 2px; right: 5px; width: 10px; height: 2px; border-radius: 1px; background: currentColor; opacity: .55; pointer-events: none; }
+}
 .ev.tm .t { font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev.tm.short { flex-direction: row; gap: 4px; align-items: center; padding-top: 0; padding-bottom: 0; }
 .ev.tm.short .n { flex: 0 1 auto; min-width: 0; }

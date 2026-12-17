@@ -26,8 +26,9 @@ Open:
   `contextmenu` or take the pan despite `touchmove` preventDefault; if so tune ARM_MS or
   lean on the menu path), swipe, scroll from an event, cancel, recurring confirmation. Then
   decide whether the pinch should apply live instead of on release.
-- [ ] Resize by touch: only a hold on the `.rs` bottom edge arms a resize; the edge is small,
-  so resize mostly still goes through the menu.
+- [ ] Verify direct touch resize on Android: the coarse/narrow layout now has a visible,
+  enlarged bottom-right handle while the body still moves the event. Firefox synthetic touch
+  confirms hold → resize → Save and no move (55 browser tests); real WebView remains open.
 
 ## Verify the interaction pass on a phone
 

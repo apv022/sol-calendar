@@ -448,6 +448,25 @@ test('touch: hold an event, then drag it: live preview, then asks, and only Save
   assert.equal(calls(win, 'calendar.move').length, 1);
 });
 
+test('touch: bottom-right handle starts a resize only after a hold', async () => {
+  const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
+  const rs = chip(win, 'budget').querySelector('.rs');
+  assert.ok(rs.getBoundingClientRect().height >= 12, 'a usable touch target');
+  const from = centre(rs);
+  const to = [from[0], from[1] + 42];
+  pointer(win, rs, 'pointerdown', from[0], from[1], F1);
+  await sleep(380);
+  assert.ok(chip(win, 'budget').hasAttribute('data-armed'));
+  slide(win, rs, from, to, F1);
+  pointer(win, rs, 'pointerup', to[0], to[1], F1);
+  assert.ok(dialogOpen(win), 'resize asks first');
+  assert.equal(writes(win).length, 0);
+  dialogButton(win, 'Save').click();
+  await until(() => calls(win, 'calendar.update').length, 'the resize');
+  assert.equal(calls(win, 'calendar.update').length, 1);
+  assert.equal(calls(win, 'calendar.move').length, 0);
+});
+
 test('touch: hold then drag a repeating event asks which occurrences', async () => {
   const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
   const to = pt(win, '2026-11-25', 700);
