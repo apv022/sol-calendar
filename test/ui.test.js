@@ -468,6 +468,26 @@ test('touch: hold an event, then drag it: live preview, then asks, and only Save
   assert.equal(calls(win, 'calendar.move').length, 1);
 });
 
+test('a later event cannot cover the touch resize target in a narrow week', async () => {
+  const occurrences = [
+    ev('Practice', '2026-11-25T14:00', '2026-11-25T15:30', { id: 'practice' }),
+    ev('Gym', '2026-11-25T14:30', '2026-11-25T16:00', { id: 'gym' }),
+  ];
+  const win = await open('#/week/2026-11-25', { w: 320, occurrences });
+  for (const days of [3, 7]) {
+    if (days === 7) $(win, '#week-span').click();
+    await until(() => $$(win, '.g-col').length === days);
+    const c = chip(win, 'practice');
+    c.scrollIntoView({ block: 'center' });
+    const rs = c.querySelector('.rs');
+    const r = rs.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    assert.ok(win.document.elementFromPoint(x, r.top + r.height / 2) === rs, 'resize hits Practice');
+    const body = win.document.elementFromPoint(x, c.getBoundingClientRect().top + 5);
+    assert.ok(body.closest('.ev') === c && !body.closest('.rs'), 'move still hits Practice');
+  }
+});
+
 test('touch: bottom-right handle starts a resize only after a hold', async () => {
   const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
   const rs = chip(win, 'budget').querySelector('.rs');

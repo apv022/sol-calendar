@@ -31,6 +31,12 @@ tap, move, resize and Undo against calendar-dev. Bob reopened the same Family
 event with its Europe/Berlin zone. Alice’s stale Undo after Bob’s synced resize
 was refused. Concurrent edits still in transit follow normal feed merge rules.
 
+Stacked touch events keep the resize target in the visible part of the chip.
+Firefox and Chromium passed 58 tests each, including hit testing both spans
+at 320px. In calendar-dev a 7-day resize of one overlapping Soccer practice
+occurrence reached Bob and left the next week unchanged. Check the small
+visible strip on a real phone, including when several events overlap.
+
 Open:
 
 - [ ] Real phone, portrait and landscape: pinch 3 to 7 and back, hold-drag (Android may fire

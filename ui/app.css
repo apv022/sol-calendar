@@ -192,7 +192,13 @@
 .ev.tm .rs { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
 .ev.tm[data-dragged] { opacity: .4; }
 @media (pointer: coarse), (max-width: 600px) {
-  .ev.tm .rs { left: auto; width: min(44px, 100%); height: clamp(7px, 40%, 22px); }
+  /* On stacked chips, keep the handle above the next event and leave the
+     upper part of the visible strip available for moving the event. */
+  .ev.tm .rs {
+    left: auto; width: min(44px, 100%);
+    bottom: calc((var(--len) - var(--vis)) * var(--hh) / 60);
+    height: clamp(7px, (var(--vis) * var(--hh) / 60 - 2px) * .4, 22px);
+  }
   .ev.tm .rs::after { content: ""; position: absolute; bottom: 2px; right: 5px; width: 10px; height: 2px; border-radius: 1px; background: currentColor; opacity: .55; pointer-events: none; }
 }
 .ev.tm .t { font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
