@@ -5,6 +5,15 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
+## Paired scheduling across daylight saving
+
+Series moves in the same zone now shift local dates and times, including the
+recurrence IDs of exceptions. Tests cover New York spring and fall transitions,
+Berlin display times, a moved occurrence and a cancellation. In calendar-dev,
+Bob changed the location while Alice had the form open. Alice's later changes
+to the series date and a single occurrence's time preserved Bob's edits and
+left neighboring instances alone. Same-field conflicts still use feed ordering.
+
 ## Beta 9: fluid touch gestures in Calendar
 
 Done in code, browser-tested in headless Firefox with synthetic touch/pointer sequences (54

@@ -508,3 +508,66 @@ func TestUndoDragTiming(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPairedSeriesAcrossDST(t *testing.T) {
+	const zone = "America/New_York"
+	e := newEnv(t)
+	alice := start(t, e.alice.Devices[0], e.clk, "", true, zone)
+	bob := start(t, e.bob.Devices[0], e.clk, "", true, "Europe/Berlin")
+	cid := calID(t, alice, "Family")
+	id := add(t, alice, map[string]any{"calendar": cid, "title": "Planning", "start": "2026-02-27T09:00", "zone": zone, "repeat": "FREQ=WEEKLY;COUNT=5"})
+	call(t, alice, "calendar.share", map[string]any{"calendar": cid, "person": "Bob", "mode": "write"})
+	read := func(a *App, tz string) []map[string]any {
+		return agenda(t, a, "2026-02-26", "2026-04-01", tz)
+	}
+	eventually(t, "Bob to see all five meetings", func() bool { return len(read(bob, zone)) == 5 })
+	// Bob moves just March 13 to 11:00 New York time, and cancels March 20.
+	call(t, bob, "calendar.update", map[string]any{"id": id + "@20260313T130000Z", "span": "this", "start": "2026-03-13T16:00:00+01:00", "location": "Room B"})
+	call(t, bob, "calendar.delete", map[string]any{"id": id + "@20260320T130000Z", "span": "this"})
+	eventually(t, "Alice to receive both edits", func() bool {
+		rows := read(alice, zone)
+		return len(rows) == 4 && rows[2]["location"] == "Room B"
+	})
+	check := func(a *App, tz string, want []string) {
+		t.Helper()
+		rows := read(a, tz)
+		var got []string
+		for _, row := range rows {
+			got = append(got, row["start"].(string))
+			if row["tz"] != zone || row["event"] != id {
+				t.Fatalf("wrong series or zone: %v", row)
+			}
+		}
+		if !reflect.DeepEqual(got, want) || rows[2]["location"] != "Room B" {
+			t.Fatalf("%s: got %v, want %v with Bob's edit", tz, got, want)
+		}
+	}
+	check(alice, zone, []string{"2026-02-27T09:00:00-05:00", "2026-03-06T09:00:00-05:00", "2026-03-13T11:00:00-04:00", "2026-03-27T09:00:00-04:00"})
+	// Drag Friday to Monday across the spring transition. This is three
+	// calendar days, even though just 71 hours elapse for the selected date.
+	call(t, alice, "calendar.move", map[string]any{"id": id + "@20260306T140000Z", "span": "all", "start": "2026-03-09T13:00:00Z"})
+	want := []string{"2026-03-02T09:00:00-05:00", "2026-03-09T09:00:00-04:00", "2026-03-13T11:00:00-04:00", "2026-03-30T09:00:00-04:00"}
+	check(alice, zone, want)
+	eventually(t, "Bob to see the Monday series", func() bool {
+		rows := read(bob, zone)
+		return len(rows) == 4 && rows[0]["start"] == want[0]
+	})
+	check(bob, "Europe/Berlin", []string{"2026-03-02T15:00:00+01:00", "2026-03-09T14:00:00+01:00", "2026-03-13T16:00:00+01:00", "2026-03-30T15:00:00+02:00"})
+}
+
+func TestSeriesAcrossFallBack(t *testing.T) {
+	const zone = "America/New_York"
+	e := newEnv(t)
+	a := start(t, e.alice.Devices[0], e.clk, "", false, zone)
+	id := add(t, a, map[string]any{"title": "Planning", "start": "2026-10-23T09:00", "repeat": "FREQ=WEEKLY;COUNT=4"})
+	call(t, a, "calendar.delete", map[string]any{"id": id + "@20261106T140000Z", "span": "this"})
+	call(t, a, "calendar.move", map[string]any{"id": id + "@20261030T130000Z", "span": "all", "start": "2026-11-02T14:30:00Z"})
+	var got []string
+	for _, row := range agenda(t, a, "2026-10-22", "2026-11-18", zone) {
+		got = append(got, row["start"].(string), row["end"].(string))
+	}
+	want := []string{"2026-10-26T09:30:00-04:00", "2026-10-26T10:30:00-04:00", "2026-11-02T09:30:00-05:00", "2026-11-02T10:30:00-05:00", "2026-11-16T09:30:00-05:00", "2026-11-16T10:30:00-05:00"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

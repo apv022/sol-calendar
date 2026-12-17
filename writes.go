@@ -285,13 +285,23 @@ func (a *App) apply(f fields, p patch) fields {
 	return f
 }
 
-// shiftRID moves a recurrence id by d (whole days for all-day series).
-func shiftRID(rid string, d time.Duration) string {
-	t, allDay, ok := parseRID(rid)
-	if !ok || d == 0 {
-		return rid
+// seriesShift applies the same local date and clock change to each occurrence.
+// A Friday to Monday move can take 71, 72 or 73 hours depending on the week.
+// Keep the existing absolute shift for dates and explicit zone changes.
+func seriesShift(e *Event, from time.Time, to fields) func(time.Time) time.Time {
+	elapsed := to.Start.Sub(from)
+	if elapsed == 0 || e.AllDay || to.AllDay || e.TZ != to.TZ {
+		return func(t time.Time) time.Time { return t.Add(elapsed) }
 	}
-	return ridOf(t.Add(d), allDay)
+	clock := func(t time.Time) time.Time {
+		w := t.In(e.loc)
+		return time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), 0, time.UTC)
+	}
+	delta := clock(to.Start).Sub(clock(from))
+	return func(t time.Time) time.Time {
+		w := clock(t).Add(delta)
+		return wallTime(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), e.loc)
+	}
 }
 
 // occAt returns the occurrence of series e named by rid.
@@ -342,7 +352,7 @@ func (a *App) planUpdate(cs *calState, e *Event, rid, span string, p patch) (*ed
 		}
 		b.write(e.ID, f, &old)
 		if e.rule != nil && (!f.Start.Equal(old.Start) || f.AllDay != old.AllDay) {
-			a.reKeyExceptions(b, e, e.ID, f.Start.Sub(old.Start), "", f.AllDay != old.AllDay)
+			a.reKeyExceptions(b, e, e.ID, seriesShift(e, old.Start, f), "", f.AllDay != old.AllDay)
 		}
 		return &editPlan{b, e.ID, "change " + e.Title}, nil
 	}
@@ -394,7 +404,7 @@ func (a *App) planUpdate(cs *calState, e *Event, rid, span string, p patch) (*ed
 		if p.RRule != nil {
 			master.RRule = f.RRule
 		}
-		shift := f.Start.Sub(occStart)
+		shift := seriesShift(e, occStart, f)
 		if f.AllDay != old.AllDay {
 			master.AllDay = f.AllDay
 			master.Start = f.Start.Add(old.Start.Sub(occStart))
@@ -404,14 +414,14 @@ func (a *App) planUpdate(cs *calState, e *Event, rid, span string, p patch) (*ed
 				master.Start = wallTime(old.Start.Year(), old.Start.Month(), old.Start.Day(), f.Start.In(a.zoneOf(f)).Hour(), f.Start.In(a.zoneOf(f)).Minute(), 0, a.zoneOf(f))
 			}
 		} else {
-			master.Start = old.Start.Add(shift)
+			master.Start = shift(old.Start)
 		}
 		master.End = master.Start.Add(f.End.Sub(f.Start))
 		if err := master.check(); err != nil {
 			return nil, err
 		}
 		b.write(e.ID, master, &old)
-		if shift != 0 || f.AllDay != old.AllDay {
+		if !f.Start.Equal(occStart) || f.AllDay != old.AllDay {
 			a.reKeyExceptions(b, e, e.ID, shift, "", f.AllDay != old.AllDay)
 		}
 		return &editPlan{b, e.ID, "change every occurrence of " + e.Title}, nil
@@ -445,16 +455,23 @@ func (a *App) planUpdate(cs *calState, e *Event, rid, span string, p patch) (*ed
 			b.ev(nid, "a."+p, "invited")
 		}
 		b.ev(e.ID, "rrule", untilBefore(e, occStart))
-		a.reKeyExceptions(b, e, nid, f.Start.Sub(occStart), rid, f.AllDay != e.AllDay)
+		a.reKeyExceptions(b, e, nid, seriesShift(e, occStart, f), rid, f.AllDay != e.AllDay)
 		return &editPlan{b, nid, "change " + e.Title + " from " + rid + " on"}, nil
 	}
 	return nil, bad("span must be this, following or all")
 }
 
 // reKeyExceptions moves exclusions and overrides of series e (those at or after from, or all
-// when from is empty) to series to, shifted by d; when the series changes between timed and
+// when from is empty) to series to, shifted in local time; when the series changes between timed and
 // all-day they cannot match any more and are dropped.
-func (a *App) reKeyExceptions(b *batch, e *Event, to string, d time.Duration, from string, drop bool) {
+func (a *App) reKeyExceptions(b *batch, e *Event, to string, shift func(time.Time) time.Time, from string, drop bool) {
+	shiftRID := func(rid string) string {
+		t, allDay, ok := parseRID(rid)
+		if !ok {
+			return rid
+		}
+		return ridOf(shift(t), allDay)
+	}
 	after := func(rid string) bool {
 		if from == "" {
 			return true
@@ -467,7 +484,7 @@ func (a *App) reKeyExceptions(b *batch, e *Event, to string, d time.Duration, fr
 		if !after(x) {
 			continue
 		}
-		nx := shiftRID(x, d)
+		nx := shiftRID(x)
 		if to == e.ID && nx == x && !drop {
 			continue
 		}
@@ -480,7 +497,7 @@ func (a *App) reKeyExceptions(b *batch, e *Event, to string, d time.Duration, fr
 		if !after(rid) {
 			continue
 		}
-		nr := shiftRID(rid, d)
+		nr := shiftRID(rid)
 		if drop {
 			b.ev(ov.ID, "deleted", true)
 			continue

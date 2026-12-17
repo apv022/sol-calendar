@@ -834,6 +834,34 @@ test('Undo targets the saved single event once and restores only the changed tim
   }
 });
 
+test('a series date edit leaves a paired location change alone', async () => {
+  const win = await open('#/day/2026-11-25');
+  chip(win, 'standup@20261125').click();
+  const f = await until(() => $(win, '.ev-sheet form'));
+  win.fake.occurrences.find(o => o.event === 'standup').location = 'Bob suite';
+  win.fake.emit();
+  f.elements.sd.value = '2026-11-26';
+  f.elements.sd.dispatchEvent(new win.Event('change'));
+  f.requestSubmit();
+  (await until(() => $(win, '[data-v="all"]'))).click();
+  await until(() => calls(win, 'calendar.update').length);
+  assert.deepEqual(calls(win, 'calendar.update')[0].args, {
+    id: 'standup@20261125', span: 'all', start: '2026-11-26T08:30', end: '2026-11-26T08:45',
+  });
+});
+
+test('changing the zone keeps the displayed wall times in the new zone', async () => {
+  const win = await open('#/day/2026-11-25');
+  chip(win, 'budget').click();
+  const f = await until(() => $(win, '.ev-sheet form'));
+  f.elements.zone.value = 'Europe/Berlin';
+  f.requestSubmit();
+  await until(() => calls(win, 'calendar.update').length);
+  assert.deepEqual(calls(win, 'calendar.update')[0].args, {
+    id: 'budget', span: '', zone: 'Europe/Berlin', start: '2026-11-25T09:30', end: '2026-11-25T10:30',
+  });
+});
+
 test('every frame kept to the style policy', async () => {
   drop();
   assert.deepEqual([...new Set(violations)], []);

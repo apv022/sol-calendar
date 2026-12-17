@@ -1195,6 +1195,7 @@ function eventSheet(o, isNew, back = document.activeElement) {
     if (r) { d.close(); await respond(o, r.dataset.rsvp); }
   });
   if (!f) return;
+  const initial = formArgs(f);
   if (isNew) setTimeout(() => f.elements.title.focus(), 60);
   const syncAllDay = () => { f.dataset.allday = String(f.elements.all_day.checked); };
   f.elements.all_day.addEventListener('change', syncAllDay);
@@ -1223,6 +1224,17 @@ function eventSheet(o, isNew, back = document.activeElement) {
       if (r) toast('Added ' + r.event.title);
       return;
     }
+    // A paired editor can change the event while this sheet is open.
+    // Compare against the original controls, including normalized alert values.
+    // A new zone reinterprets both wall times. A new start with no end
+    // would ask the action to preserve duration even if the user reset the end.
+    const newZone = a.zone !== initial.zone;
+    const newStart = a.start !== initial.start;
+    for (const key of Object.keys(a)) {
+      if ((key === 'start' && newZone) || (key === 'end' && (newZone || newStart))) continue;
+      if (JSON.stringify(a[key]) === JSON.stringify(initial[key])) delete a[key];
+    }
+    if (!Object.keys(a).length && cal === o.calendar) { d.close(); return; }
     let span = '';
     if (o.recurring) {
       span = await choose('This is a repeating event', 'Change only this event, or this and every later one, or all of them?', [['this', 'Save for This Event Only', 'primary'], ['following', 'Save for Future Events'], ['all', 'Save for All Events']]);
@@ -1234,7 +1246,7 @@ function eventSheet(o, isNew, back = document.activeElement) {
       if (o.recurring && span !== 'all') { toast('Only all events of a repeating event can move to another calendar', { kind: 'error' }); return; }
       if (!(await act('calendar.move', { id: o.event, calendar: cal, span: 'all' }))) return;
     }
-    await act('calendar.update', { ...a, id, span });
+    if (Object.keys(a).length) await act('calendar.update', { ...a, id, span });
   });
   d.box.querySelector('[data-delete]')?.addEventListener('click', (e) => deleteOcc(o, e.currentTarget, () => d.close()));
   // Inviting is its own action with its own Invite button; the sheet's Done is unaffected.
