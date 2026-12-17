@@ -69,6 +69,9 @@
 #today[aria-current="true"] { color: var(--label); }
 .pick { position: relative; overflow: hidden; cursor: pointer; display: inline-grid; place-items: center; }
 .pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; pointer-events: none; }
+.week-options { display: flex; justify-content: center; }
+#week-span { min-height: 44px; }
+#week-span[hidden], .cal[data-edit] .week-options { display: none; }
 .views { display: flex; justify-content: center; align-items: center; gap: var(--space-1); padding: 0 var(--space-3) var(--space-2); }
 .views .segmented { width: min(26rem, 100%); padding: 0; background: none; }
 .views .segmented > button, #drag-tools button {

@@ -113,6 +113,9 @@ function draw() {
     const dir = b.dataset.step === '1' ? 'Next' : 'Previous';
     b.setAttribute('aria-label', state.view === 'week' ? dir + ' week' : dir);
   }
+  const spanButton = $('week-span');
+  spanButton.hidden = !phoneQ.matches || state.view !== 'week';
+  spanButton.setAttribute('aria-pressed', String(state.span === 7));
   $('today').setAttribute('aria-current', String(sameDay(state.day, today())));
   drawSide();
   if (state.view === 'month') drawMonth();
@@ -594,6 +597,9 @@ function endPinch(apply) {
   swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); // a finger lifting is not a tap
   if (apply && want && want !== state.span) setSpan(want);
 }
+$('week-span').addEventListener('click', () => {
+  if (phoneQ.matches && state.view === 'week' && !$app.dataset.edit && !drag && !pinch) setSpan(state.span === 7 ? 3 : 7);
+});
 function setSpan(n) {
   const top = $('gscroll')?.scrollTop || 0;
   state.span = n;

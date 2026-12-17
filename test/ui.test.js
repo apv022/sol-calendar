@@ -363,6 +363,26 @@ async function holdDrag(win, id, to, o = F1) {
 }
 const noEdit = (win, why) => { assert.ok(!dialogOpen(win), why + ': no sheet'); assert.equal(writes(win).length, 0, why + ': nothing written'); assert.ok(!$(win, '.drag-preview'), why + ': no preview'); };
 
+test('phone Week offers a focusable non-gesture span toggle without editing events', async () => {
+  const win = await open('#/week/2026-11-25', { w: 320, h: 420 });
+  const button = $(win, '#week-span');
+  assert.ok(!button.hidden && button.getBoundingClientRect().height >= 44);
+  button.focus();
+  $(win, '#gscroll').scrollTop = 123;
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  button.click();
+  assert.equal(win.document.activeElement, button);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal($$(win, '.g-col').length, 7);
+  assert.equal(hashDay(win), '2026-11-25');
+  assert.equal($(win, '#gscroll').scrollTop, 123);
+  button.click();
+  assert.equal($$(win, '.g-col').length, 3);
+  noEdit(win, 'switching week span');
+  const desktop = await open('#/week/2026-11-25');
+  assert.ok($(desktop, '#week-span').hidden);
+});
+
 test('pinch: inward shows the seven days of the same week, outward goes back to three; the page never zooms', async () => {
   const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
   assert.equal($$(win, '.g-col').length, 3);

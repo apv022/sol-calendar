@@ -20,6 +20,9 @@ browser tests, `make check` green), NOT yet on a phone:
   week swipe and never edits. Second finger, pointercancel, blur, page hidden and Escape
   cancel. The 500 ms press menu (Drag to move/resize) and edit-mode path are unchanged.
 
+A narrow Week also offers a **Show full week** toggle for single-touch and keyboard use.
+It uses the pinch span preference and keeps the focused day and scroll position.
+
 Open:
 
 - [ ] Real phone, portrait and landscape: pinch 3 to 7 and back, hold-drag (Android may fire
