@@ -488,3 +488,23 @@ func TestNonSelfCallerRefused(t *testing.T) {
 		t.Errorf("a stranger got %d", w.Code)
 	}
 }
+
+func TestUndoDragTiming(t *testing.T) {
+	e := newEnv(t)
+	a := start(t, e.alice.Devices[0], e.clk, "", false, "Europe/Berlin")
+	cid := calID(t, a, "Work")
+	id := add(t, a, map[string]any{"calendar": cid, "title": "Dinner", "start": "2026-11-20T19:00", "zone": "Asia/Tokyo"})
+	call(t, a, "calendar.move", map[string]any{"id": id, "start": "2026-11-20T11:00:00Z"})
+	undo := map[string]any{"id": id, "start": "2026-11-20T10:00:00Z", "end": "2026-11-20T11:00:00Z",
+		"if_timing": map[string]any{"calendar": cid, "tz": "Asia/Tokyo", "start": "2026-11-20T11:00:00Z", "end": "2026-11-20T12:00:00Z"}}
+	call(t, a, "calendar.update", map[string]any{"id": id, "title": "New title"})
+	call(t, a, "calendar.update", undo)
+	call(t, a, "calendar.update", map[string]any{"id": id, "end": "2026-11-20T13:00:00Z"})
+	if _, err := tryCall(a, "calendar.update", undo); err == nil || !strings.Contains(err.Error(), "event changed") {
+		t.Fatalf("stale undo: %v", err)
+	}
+	got := agenda(t, a, "2026-11-20", "2026-11-21", "Asia/Tokyo")[0]
+	if got["start"] != "2026-11-20T19:00:00+09:00" || got["end"] != "2026-11-20T22:00:00+09:00" || got["tz"] != "Asia/Tokyo" || got["title"] != "New title" {
+		t.Fatal(got)
+	}
+}

@@ -770,6 +770,12 @@ func (a *App) actShare(ctx context.Context, c sol.Call) (any, error) {
 
 // eventIn is what add, update and move accept; nil pointers are not given.
 type eventIn struct {
+	IfTiming *struct {
+		Calendar string    `json:"calendar"`
+		Start    time.Time `json:"start"`
+		End      time.Time `json:"end"`
+		TZ       string    `json:"tz"`
+	} `json:"if_timing"`
 	ID       string  `json:"id"`
 	At       string  `json:"at"`
 	Span     string  `json:"span"`
@@ -939,6 +945,11 @@ func (a *App) update(ctx context.Context, c sol.Call, in eventIn) (any, error) {
 	}
 	if cs.mode == modeRead {
 		return nil, readOnly()
+	}
+	// A paired editor may have changed the event since the drag was saved.
+	if want := in.IfTiming; want != nil && (rid != "" || e.rule != nil || e.AllDay ||
+		cs.id != want.Calendar || e.TZ != want.TZ || !e.start.Equal(want.Start) || !e.end.Equal(want.End)) {
+		return nil, bad("The event changed. Reopen it to check the time.")
 	}
 	p, err := a.toPatch(in, e.TZ, e.AllDay)
 	if err != nil {

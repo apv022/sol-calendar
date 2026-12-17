@@ -791,8 +791,30 @@ test('invite picker: not for read-only events; also in the right-click menu', as
   win.document.querySelector('.invite-form [data-cancel]').click();
 });
 
+test('Undo targets the saved single event once and restores only the changed timing', async () => {
+  for (const moving of [true, false]) {
+    const name = moving ? 'calendar.move' : 'calendar.update';
+    const win = await open('#/week/2026-11-25', {
+      w: 360, handlers: { [name]: ({ id }) => ({ event: { id } }) },
+    });
+    const c = chip(win, 'budget');
+    const day = '2026-11-25';
+    drag(win, moving ? c : c.querySelector('.rs'), pt(win, day, 600), pt(win, day, 660));
+    dialogButton(win, 'Save').click();
+    const undo = await until(() => $(win, '.drag-undo button'), 'Undo');
+    undo.click();
+    undo.click();
+    await until(() => writes(win).length >= 2);
+    assert.equal(writes(win).length, 2);
+    const iso = (time) => at(day + 'T' + time).toISOString();
+    assert.deepEqual(writes(win)[1], { name: 'calendar.update', args: {
+      id: 'budget', end: iso('10:30'), ...(moving ? { start: iso('09:30') } : {}),
+      if_timing: { calendar: 'work', tz: 'America/Los_Angeles', start: iso(moving ? '10:30' : '09:30'), end: iso('11:30') },
+    } });
+  }
+});
+
 test('every frame kept to the style policy', async () => {
   drop();
   assert.deepEqual([...new Set(violations)], []);
 });
-

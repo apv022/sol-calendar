@@ -624,8 +624,29 @@ async function saveDrag(d, ghost) {
   if (!v) return;
   const id = o.recurring ? o.id : o.event;
   const span = o.recurring ? v : '';
-  if (d.kind === 'move') await act('calendar.move', { id, span, start: ns.toISOString() });
-  else await act('calendar.update', { id, span, end: ne.toISOString() });
+  const moving = d.kind === 'move';
+  const result = moving
+    ? await act('calendar.move', { id, span, start: ns.toISOString() })
+    : await act('calendar.update', { id, span, end: ne.toISOString() });
+  if (!result) return;
+  document.querySelector('.drag-undo')?.remove();
+  // A series edit can split a series or create an override. Restoring times alone
+  // would not restore its recurrence structure.
+  if (o.recurring || result.event?.id !== id) return;
+  const { calendar, tz } = o;
+  const if_timing = { calendar, tz, start: ns.toISOString(), end: ne.toISOString() };
+  const notice = toast(moving ? 'Event moved' : 'Event resized', { ms: 10000 });
+  notice.classList.add('drag-undo');
+  const undo = document.createElement('button');
+  undo.type = 'button';
+  undo.textContent = 'Undo';
+  undo.addEventListener('click', async () => {
+    notice.remove();
+    const args = { id, end: end.toISOString(), if_timing };
+    if (moving) args.start = start.toISOString();
+    if (await act('calendar.update', args)) toast('Time restored');
+  }, { once: true });
+  notice.append(undo);
 }
 
 // ---------- swipe (touch) ----------

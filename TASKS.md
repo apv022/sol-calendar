@@ -23,6 +23,14 @@ browser tests, `make check` green), NOT yet on a phone:
 A narrow Week also offers a **Show full week** toggle for single-touch and keyboard use.
 It uses the pinch span preference and keeps the focused day and scroll position.
 
+Single-event grid moves and resizes now offer Undo for 10 seconds after Save.
+Undo checks the calendar, zone and both instants against the current local record.
+It leaves other fields alone. Recurring edits still ask for scope and have no Undo.
+Chromium touch emulation at 320 CSS px and 150% root text covered both spans,
+tap, move, resize and Undo against calendar-dev. Bob reopened the same Family
+event with its Europe/Berlin zone. Alice’s stale Undo after Bob’s synced resize
+was refused. Concurrent edits still in transit follow normal feed merge rules.
+
 Open:
 
 - [ ] Real phone, portrait and landscape: pinch 3 to 7 and back, hold-drag (Android may fire
