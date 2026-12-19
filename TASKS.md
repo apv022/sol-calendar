@@ -5,6 +5,19 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
+## Timed grid on daylight saving Sundays
+
+In Los Angeles, a 09:15 event appeared at 08:15 in March and 10:15 in
+November. Timed chips now use the wall clock like drag targets and the
+current time line. A 320px synthetic Week test moves the chip to 10:15 on
+both dates and verifies that only Save sends the move. Midnight clipping
+is covered. The repeated hour still shares a single set of grid labels.
+
+Pin this UI revision with the existing SDK. On Android, check the same move
+and resize with both Week spans and compare to the event sheet. Physical
+pinch, scroll and interruption checks below remain open. Live pinch preview
+is a feature decision.
+
 ## Paired scheduling across daylight saving
 
 Series moves in the same zone now shift local dates and times, including the

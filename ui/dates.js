@@ -109,10 +109,12 @@ export const LAYOUT_SLACK = 8;
  */
 export function layoutDay(occs, day, min = 20, stack = 0) {
   const ds = startOfDay(day), de = addDays(ds, 1);
+  const wallMinute = (d) => minutesOf(d) + d.getSeconds() / 60 + d.getMilliseconds() / 6e4;
   const items = occs.map((o) => {
     const { start, end } = occTimes(o);
-    const s = Math.max(0, (Math.max(start, ds) - ds) / 6e4);
-    const re = Math.min(24 * 60, Math.max(s, (Math.min(end, de) - ds) / 6e4)); // real end
+    // The grid and drag targets use a fixed 24-hour wall clock even on 23/25-hour days.
+    const s = start <= ds ? 0 : wallMinute(start);
+    const re = end >= de ? 24 * 60 : Math.max(s, wallMinute(end));
     const e = Math.min(24 * 60, Math.max(s + min, re));
     const fit = Math.max(re, e - LAYOUT_SLACK, s + 1);
     return { o, s, re, e, block: stack ? Math.min(fit, s + stack) : fit, indent: 0 };

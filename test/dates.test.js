@@ -212,3 +212,19 @@ test('narrow columns stack later events over earlier ones instead of slicing the
   const same = layoutDay([timed('a', '2026-11-20T09:00', '2026-11-20T10:00'), timed('b', '2026-11-20T09:00', '2026-11-20T10:00')], day, 33, 28);
   assert.deepEqual(same.map((x) => x.width), [0.5, 0.5], 'equal starts still share the row');
 });
+
+test('timed chips align with wall-clock drag slots on both DST Sundays', () => {
+  for (const day of ['2026-03-08', '2026-11-01']) {
+    const event = timed('visit', day + 'T09:15', day + 'T10:00');
+    for (const stack of [0, 30]) {
+      const [chip] = layoutDay([event], D(day), 20, stack);
+      assert.equal(chip.top, 555, day);
+      assert.equal(chip.height, 45);
+      assert.equal(atMinute(D(day), chip.top).toISOString(), event.start);
+    }
+    const night = timed('night', day + 'T23:15', ymd(addDays(D(day), 1)) + 'T00:15');
+    const [chip] = layoutDay([night], D(day));
+    assert.equal(chip.top, 1395);
+    assert.equal(chip.height, 45);
+  }
+});

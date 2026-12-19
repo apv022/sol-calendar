@@ -322,6 +322,21 @@ test('press and right-click offer the same event commands without a stray tap', 
   assert.equal(writes(win).length, 0);
 });
 
+test('320px Week: a DST Sunday chip and its touch move use the same clock', async () => {
+  for (const day of ['2026-03-08', '2026-11-01']) {
+    const visit = ev('Visit', day + 'T09:15', day + 'T10:00', { id: 'visit' });
+    const win = await open('#/week/' + day, { w: 320, h: 700, occurrences: [visit] });
+    $(win, '#drag-mode').click();
+    const c = chip(win, 'visit');
+    assert.ok(Math.abs(c.getBoundingClientRect().top - pt(win, day, 555)[1]) < 3, day);
+    drag(win, c, pt(win, day, 565, 0.3), pt(win, day, 625, 0.3), { type: 'touch' });
+    assert.equal(writes(win).length, 0);
+    dialogButton(win, 'Save').click();
+    await until(() => calls(win, 'calendar.move').length);
+    assert.equal(calls(win, 'calendar.move')[0].args.start, at(day + 'T10:15').toISOString());
+  }
+});
+
 test('touch editing moves and resizes only after confirmation, then restores normal scrolling', async () => {
   for (const resize of [false, true]) {
     const win = await open('#/week/2026-11-25', { w: 360, h: 800 });
