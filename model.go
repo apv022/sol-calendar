@@ -413,3 +413,10 @@ func (e *Event) occurrences(w window) []occurrence {
 	}
 	return out
 }
+
+// RecoveryField identifies the owner marker and validates an operation for
+// a private collection checkpoint. Never replay grants or collaboration state.
+func RecoveryField(feed string, op crdt.MapOp, now int64) (owner, ok bool) {
+	return op.Key == "c.owner", strings.HasPrefix(feed, "cal.") && validCalID(strings.TrimPrefix(feed, "cal.")) &&
+		!strings.HasPrefix(op.Key, "g.") && !strings.HasPrefix(op.Key, "i.") && !strings.HasPrefix(op.Key, "r.") && !strings.Contains(op.Key, ".a.") && validOp(op, now)
+}

@@ -5,6 +5,13 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
+## Retained history recovery
+
+Export RecoveryField for Sol's local manager preview and checkpoint.
+Only private collections may opt in. No grant replay or permission change.
+Pin with the companion Sol change. Existing clients read ordinary map ops.
+Physical cross-device recovery remains unverified.
+
 ## Timed grid on daylight saving Sundays
 
 In Los Angeles, a 09:15 event appeared at 08:15 in March and 10:15 in
