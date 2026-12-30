@@ -3,6 +3,17 @@
 Calendars of events with time zones, repeats, alerts, sharing and invitations. Spec:
 [design/apps/CALENDAR.md](https://github.com/apv022/sol/blob/main/design/apps/CALENDAR.md). Manifest: [app.json](app.json).
 
+Choose **Week** to see where a recurring meeting overlaps the rest of your plans. Switch to **List** on a phone to read upcoming events in order. A timed event follows its own time zone through daylight saving changes.
+
+<p align="center">
+<a href="docs/tour/sol-calendar-dark.webp"><img src="docs/tour/sol-calendar-dark.webp" alt="Week view with recurring standups and evening plans" width="75%"></a>
+<a href="docs/tour/sol-phone-calendar-dark.webp"><img src="docs/tour/sol-phone-calendar-dark.webp" alt="Calendar agenda on a phone" width="21%"></a>
+</p>
+
+*Bundled with [Sol 0.3.42](https://github.com/apv022/sol/releases/tag/v0.3.42). Desktop and phone-width browser views use synthetic data and a local build with loopback app connections.*
+
+## Module integration
+
 - Entry point: `calendar.New(api, calendar.Config{...})`, then `Run(ctx)` or `Start(ctx)` + `Handler()`.
   `SOL_APP_DATA` holds only per-device state: `fired.json` (alerts already delivered), `hidden.json`
   (calendars hidden on this device), `left.json` (shared calendars you left), `asked.json` and
